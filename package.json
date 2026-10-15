@@ -1,0 +1,33 @@
+{
+  "name": "wecopy",
+  "version": "1.0.0",
+  "description": "微传 (WeCopy) - 跨设备文字与文件快传共享工具 (支持局域网互传与公网私有化部署)",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node test.js"
+  },
+  "keywords": [
+    "wecopy",
+    "clipboard",
+    "file-transfer",
+    "cross-device",
+    "webauthn",
+    "passkeys",
+    "sqlite"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "better-sqlite3": "^13.0.3",
+    "express": "^4.21.2",
+    "mime-types": "^2.1.35",
+    "multer": "^1.4.5-lts.1",
+    "qrcode": "^1.5.4",
+    "qrcode-terminal": "^0.12.0",
+    "selfsigned": "^5.5.0",
+    "ws": "^8.18.0"
+  }
+}

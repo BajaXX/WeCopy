@@ -1,0 +1,11 @@
+node_modules
+npm-debug.log
+data
+.git
+.github
+.gitignore
+*.md
+test.js
+.DS_Store
+.cursor
+terminals

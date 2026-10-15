@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>微传 (WeCopy) - 跨设备文字与文件快传 · 开源极速剪贴板</title>
+  <meta name="description" content="微传 (WeCopy) 是一款基于 Node.js 与 SQLite 构建的现代跨设备快传共享系统。无需注册账号，输入 6 位口令即建即连，全端瞬时同步文字、图片与大文件。支持局域网极速直传与公网服务器私有化部署，原生支持 Touch ID / Face ID / Windows Hello 设备密码器硬件级安全加密。">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📋</text></svg>">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div id="app" class="app-container">
+    
+    <!-- ==================== 1. 官网 & 门禁综合主视图 ==================== -->
+    <div id="landing-view" class="view landing-page">
+      
+      <!-- 官网顶部导航 -->
+      <header class="landing-header">
+        <div class="landing-nav-inner">
+          <div class="nav-brand">
+            <span class="nav-brand-icon">📋</span>
+            <span class="nav-brand-title">微传 <span class="nav-version">WeCopy</span></span>
+          </div>
+
+          <nav class="nav-links">
+            <a href="#features" class="nav-link hide-mobile">功能特性</a>
+            <a href="#workflow" class="nav-link hide-mobile">工作原理</a>
+            <a href="#deploy" class="nav-link hide-mobile">部署教程</a>
+            <a href="https://wc.bajax.top" target="_blank" rel="noopener noreferrer" class="nav-link demo-nav-link" id="nav-demo-link">
+              <span class="live-dot"></span>
+              <span>在线体验</span>
+            </a>
+            <a href="https://github.com/baja/NetCopy" target="_blank" rel="noopener noreferrer" class="nav-link github-nav-link" id="nav-github-link">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+              </svg>
+              <span class="hide-mobile">GitHub</span>
+            </a>
+          </nav>
+        </div>
+      </header>
+
+      <!-- 官网第一屏：Hero 区域 (左侧介绍与Demo + 右侧即刻使用口令门禁) -->
+      <section class="hero-section">
+        <div class="hero-container">
+          
+          <!-- 左侧：产品介绍与行动号召 -->
+          <div class="hero-intro">
+            <div class="hero-badge-row">
+              <div class="hero-badge">
+                <span class="badge-dot"></span>
+                <span>跨设备快传 · 零中间扫描 · 硬件级加密</span>
+              </div>
+              <a href="https://wc.bajax.top" target="_blank" rel="noopener noreferrer" class="hero-demo-pill">
+                🚀 示例站点：wc.bajax.top
+              </a>
+            </div>
+
+            <h1 class="hero-title">
+              跨端极速剪贴板<br>
+              <span class="title-gradient">文字与文件瞬时同步</span>
+            </h1>
+
+            <p class="hero-desc">
+              专为电脑、手机与平板间的高效流转打造。无需登录繁琐账号，任意端输入 6 位口令即建即连，全端实时同步文字、照片与大文件。既支持局域网千兆秒传，也支持公网服务器云端部署。更有 Mac Touch ID、Windows Hello、iOS Face ID 硬件级生物识别安全锁加持。
+            </p>
+
+            <!-- 核心亮点胶囊 -->
+            <div class="hero-highlights">
+              <div class="highlight-chip">
+                <span class="chip-icon">⚡</span>
+                <span class="chip-text">跨端秒连 (局域网/公网双支持)</span>
+              </div>
+              <div class="highlight-chip">
+                <span class="chip-icon">🔐</span>
+                <span class="chip-text">设备密码器硬件锁 (指纹/Face ID)</span>
+              </div>
+              <div class="highlight-chip">
+                <span class="chip-icon">💾</span>
+                <span class="chip-text">SQLite 嵌入式存储 (轻量高并发)</span>
+              </div>
+              <div class="highlight-chip">
+                <span class="chip-icon">🐳</span>
+                <span class="chip-text">Docker 跨架构支持 (AMD64 & ARM64)</span>
+              </div>
+            </div>
+
+            <!-- 底部快速操作入口与服务检测 -->
+            <div class="hero-quick-meta">
+              <span class="lan-status-pill">
+                <span class="lan-dot"></span>
+                <span id="server-lan-hint">服务就绪</span>
+              </span>
+              <a href="https://wc.bajax.top" target="_blank" rel="noopener noreferrer" class="quick-demo-link">试用在线 Demo &rarr;</a>
+              <a href="#deploy" class="quick-deploy-link">私有部署教程 &rarr;</a>
+            </div>
+          </div>
+
+          <!-- 右侧：即刻使用的 6 位口令门禁交互卡片 -->
+          <div class="hero-action-card">
+            <div class="passcode-card" id="passcode-card-box">
+              <div class="card-top-header">
+                <div class="card-icon-pill">🔑 6 位口令空间</div>
+                <h3>即刻连接使用</h3>
+                <p class="card-subtitle">输入口令即建即连，相同口令终端完全同步</p>
+              </div>
+
+              <!-- 口令输入表单 -->
+              <form id="passcode-form" class="passcode-form">
+                <div class="code-input-wrapper">
+                  <input 
+                    type="text" 
+                    id="passcode-input" 
+                    maxlength="6" 
+                    autocomplete="off" 
+                    spellcheck="false" 
+                    placeholder="输入 6 位口令" 
+                    autofocus
+                  />
+                </div>
+                <div class="form-micro-tips">
+                  <span>💡 字母数字混输不区分大小写</span>
+                  <span id="btn-quick-fill-hint" style="display:none;"></span>
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary btn-block btn-lg" id="btn-enter-room">
+                    <span>进入共享空间</span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-block" id="btn-random-code">
+                    <span>🎲 随机生成新口令</span>
+                  </button>
+                </div>
+              </form>
+
+              <!-- 设备生物识别/密码器校验卡片 (当检测到口令开启加密时显示) -->
+              <div id="biometric-auth-card" class="biometric-auth-card" style="display: none;">
+                <div class="bio-icon-pulse">
+                  <span class="bio-icon">🔐</span>
+                </div>
+                <h4>受设备密码器保护</h4>
+                <p class="bio-tip" id="bio-tip-text">正在唤起系统的指纹 / 面容 / 锁屏密码器验证...</p>
+                <div class="bio-actions">
+                  <button type="button" class="btn btn-primary btn-block" id="btn-trigger-bio">
+                    <span>👆 再次唤起指纹/面容解锁</span>
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-xs btn-block" id="btn-cancel-bio">
+                    返回重新输入口令
+                  </button>
+                </div>
+              </div>
+
+              <!-- 历史口令记录 -->
+              <div id="recent-codes-box" class="recent-codes-box" style="display: none;">
+                <div class="recent-title">最近访问记录：</div>
+                <div id="recent-codes-list" class="recent-tags"></div>
+              </div>
+
+              <div class="card-bottom-info">
+                <span>📱 手机打开扫码即可免输口令秒进空间</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 官网第二屏：核心功能特性 (Bento 网格系统) -->
+      <section class="features-section" id="features">
+        <div class="section-container">
+          <div class="section-header text-center">
+            <span class="section-badge">CORE CAPABILITIES</span>
+            <h2 class="section-title">为全场景跨端互传而生的一切能力</h2>
+            <p class="section-desc">抛弃庞大臃肿的客户端，浏览器极速秒开，告别文件大小限制与数据审查风险</p>
+          </div>
+
+          <div class="bento-grid">
+            <!-- 特性 1 -->
+            <div class="bento-card bento-feature-highlight">
+              <div class="bento-icon">📝</div>
+              <h3>文字单行独立单元 · 一触即复制</h3>
+              <p>发送的多行代码、配置或待办项，自动按行拆分为精致独立的浅色单元。无需繁琐划词选中，点击任意一行即可瞬间将内容复制至剪贴板，带有即时绿色高亮反馈。</p>
+              <div class="bento-preview-box">
+                <div class="mini-line-unit"><span>export WECOPY_PORT=3000</span><span class="mini-copy-pill">复制</span></div>
+                <div class="mini-line-unit"><span>https://wc.bajax.top</span><span class="mini-copy-pill">复制</span></div>
+              </div>
+            </div>
+
+            <!-- 特性 2 -->
+            <div class="bento-card">
+              <div class="bento-icon">🔐</div>
+              <h3>把安全性交给设备硬件密码器</h3>
+              <p>支持 WebAuthn 硬件平台认证。一键绑定 Mac Touch ID、Windows Hello、iOS Face ID 与安卓指纹。开启保护后，重新进入口令默认直接唤起生物验证，物理硬件守护。</p>
+            </div>
+
+            <!-- 特性 3 -->
+            <div class="bento-card">
+              <div class="bento-icon">🖼️</div>
+              <h3>截屏秒传与大文件极速互通</h3>
+              <p>支持 Ctrl/Cmd + V 截屏无缝直传，图片支持全屏 Lightbox 高清缩放与原图直链下载。无论是家庭内网千兆传输，还是公网服务器私有云存储，大体积文件一键快传。</p>
+            </div>
+
+            <!-- 特性 4 -->
+            <div class="bento-card">
+              <div class="bento-icon">🔄</div>
+              <h3>WebSocket 毫秒级全端广播</h3>
+              <p>手机刚拍照上传，电脑屏幕无需手动刷新立刻呈现。内置长连接心跳保活与智能断线重连，实时呈现当前口令空间的在线设备计数。</p>
+            </div>
+
+            <!-- 特性 5 -->
+            <div class="bento-card">
+              <div class="bento-icon">💾</div>
+              <h3>SQLite 嵌入式存储与数据隔离</h3>
+              <p>彻底告别散乱的文本文件。采用高性能 SQLite 持久化存储（WAL 高并发模式），持久化数据目录集中映射，容器升级销毁数据永不丢失。</p>
+            </div>
+
+            <!-- 特性 6 -->
+            <div class="bento-card">
+              <div class="bento-icon">🌐</div>
+              <h3>局域网 + 公网部署双重支持</h3>
+              <p>既能在家庭、办公室同一网络下免流量高速直传，也能部署至云服务器、NAS 并配置域名与 Nginx 反向代理，随时随地跨公网漫游互通。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 官网第三屏：工作原理与架构流程 -->
+      <section class="workflow-section" id="workflow">
+        <div class="section-container">
+          <div class="section-header text-center">
+            <span class="section-badge">ARCHITECTURE</span>
+            <h2 class="section-title">直观且安全的数据同步链路</h2>
+            <p class="section-desc">基于「6位口令空间隔离 + 设备安全芯片 + WebSocket 双向信道」的极简架构</p>
+          </div>
+
+          <div class="workflow-steps">
+            <div class="step-card">
+              <div class="step-num">01</div>
+              <h4>启动服务端</h4>
+              <p>在本地电脑、家庭 NAS、云服务器或 Docker 启动微传，自动加载数据库与证书，输出直达二维码与访问地址。</p>
+            </div>
+            <div class="step-connector">&rarr;</div>
+            <div class="step-card">
+              <div class="step-num">02</div>
+              <h4>口令或扫码接入</h4>
+              <p>各端设备在浏览器中打开网页，输入相同的 6 位口令，或扫描屏幕二维码，瞬间加入同一信道广播池。</p>
+            </div>
+            <div class="step-connector">&rarr;</div>
+            <div class="step-card">
+              <div class="step-num">03</div>
+              <h4>按需开启密码器</h4>
+              <p>若需保护空间，轻触指纹开启设备锁。所有写入 SQLite 数据库的内容仅对受信任的设备硬件放行。</p>
+            </div>
+            <div class="step-connector">&rarr;</div>
+            <div class="step-card">
+              <div class="step-num">04</div>
+              <h4>多端双向互通</h4>
+              <p>电脑粘贴截图、手机拍照传图、多行文本一键触控复制，全端毫秒级无感同步。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 官网第四屏：Docker 部署与公网 Nginx 配置 -->
+      <section class="deploy-section" id="deploy">
+        <div class="section-container">
+          <div class="section-header text-center">
+            <span class="section-badge">DEPLOYMENT</span>
+            <h2 class="section-title">简单便捷的私有化部署</h2>
+            <p class="section-desc">全面支持 x86_64 与 ARM64 架构（树莓派、Apple Silicon、群晖 NAS、各大云服务器均可一键运行）</p>
+          </div>
+
+          <div class="code-tabs-wrapper">
+            <div class="code-tabs-header">
+              <button class="code-tab-btn active" data-tab="docker-compose">Docker Compose (推荐)</button>
+              <button class="code-tab-btn" data-tab="docker-run">Docker Run</button>
+              <button class="code-tab-btn" data-tab="nginx-proxy">Nginx 公网反代配置</button>
+              <button class="code-tab-btn" data-tab="node-native">Node.js 源码运行</button>
+            </div>
+
+            <!-- Tab 1: docker-compose -->
+            <div class="code-tab-pane active" id="pane-docker-compose">
+              <div class="code-snippet-box">
+                <pre><code><span class="code-comment"># 1. 编写 docker-compose.yml 并挂载持久化数据目录</span>
+services:
+  wecopy:
+    image: bajambp/wecopy:latest  <span class="code-comment"># 或使用本地构建 build: .</span>
+    container_name: wecopy
+    restart: unless-stopped
+    ports:
+      - "3000:3000"   <span class="code-comment"># HTTP 访问端口</span>
+      - "3443:3443"   <span class="code-comment"># HTTPS 移动端生物识别端口</span>
+    volumes:
+      - ./data:/app/data  <span class="code-comment"># 数据与上传文件持久化至宿主机，容器销毁数据不丢</span>
+
+<span class="code-comment"># 2. 一键启动</span>
+docker compose up -d</code></pre>
+              </div>
+            </div>
+
+            <!-- Tab 2: docker run -->
+            <div class="code-tab-pane" id="pane-docker-run">
+              <div class="code-snippet-box">
+                <pre><code><span class="code-comment"># 单行命令一键拉取并后台运行</span>
+mkdir -p ./data
+docker run -d \
+  --name wecopy \
+  --restart unless-stopped \
+  -p 3000:3000 \
+  -p 3443:3443 \
+  -v $(pwd)/data:/app/data \
+  bajambp/wecopy:latest</code></pre>
+              </div>
+            </div>
+
+            <!-- Tab 3: nginx-proxy -->
+            <div class="code-tab-pane" id="pane-nginx-proxy">
+              <div class="code-snippet-box">
+                <pre><code><span class="code-comment"># Nginx 公网反向代理配置 (支持 HTTPS、WebSocket 长连接与大文件上传)</span>
+server {
+    listen 80;
+    server_name wc.bajax.top;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name wc.bajax.top;
+
+    ssl_certificate /path/to/your/fullchain.cer;
+    ssl_certificate_key /path/to/your/private.key;
+
+    <span class="code-comment"># 允许上传大文件</span>
+    client_max_body_size 500M;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        <span class="code-comment"># WebSocket 关键协议升级</span>
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}</code></pre>
+              </div>
+            </div>
+
+            <!-- Tab 4: node.js native -->
+            <div class="code-tab-pane" id="pane-node-native">
+              <div class="code-snippet-box">
+                <pre><code><span class="code-comment"># 使用 Node.js 20+ 原生启动</span>
+git clone https://github.com/baja/NetCopy.git
+cd NetCopy
+npm install
+npm start</code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 官网底部 Footer -->
+      <footer class="landing-footer">
+        <div class="footer-container">
+          <div class="footer-left">
+            <span class="footer-brand">📋 微传 WeCopy</span>
+            <p class="footer-tagline">跨设备文字与文件快传共享工具 · 基于 MIT 开源协议</p>
+          </div>
+          <div class="footer-right">
+            <a href="https://wc.bajax.top" target="_blank" rel="noopener noreferrer" class="footer-link">
+              示例站点 (wc.bajax.top)
+            </a>
+            <span class="footer-divider">·</span>
+            <a href="https://github.com/baja/NetCopy" target="_blank" rel="noopener noreferrer" class="footer-link">
+              GitHub 仓库
+            </a>
+            <span class="footer-divider">·</span>
+            <a href="#features" class="footer-link">功能特性</a>
+            <span class="footer-divider">·</span>
+            <a href="#deploy" class="footer-link">私有部署</a>
+          </div>
+        </div>
+      </footer>
+
+    </div>
+
+    <!-- ==================== 2. 主工作区视图 (输入口令后展示) ==================== -->
+    <div id="workspace-view" class="view workspace-screen" style="display: none;">
+      <!-- 顶部固定导航 -->
+      <header class="app-header">
+        <div class="header-left">
+          <div class="logo-mark" id="btn-back-home" title="点击返回首页" style="cursor: pointer;">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+          </div>
+          <span class="app-title hide-mobile" id="btn-back-home-title" title="点击返回首页" style="cursor: pointer;">微传</span>
+          
+          <!-- 口令胶囊 (点击即刻复制) -->
+          <div class="room-badge" id="btn-copy-code" title="点击复制口令">
+            <span class="badge-label">口令</span>
+            <span class="badge-code" id="current-room-code">------</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+          </div>
+        </div>
+
+        <div class="header-right">
+          <!-- 设备密码器安全锁胶囊 -->
+          <button class="btn btn-sm btn-security-badge" id="btn-security-toggle" title="管理设备密码锁">
+            <span class="security-icon" id="security-icon">🔓</span>
+            <span class="security-text" id="security-status-text">设备锁: 未开启</span>
+          </button>
+
+          <!-- 在线状态指示器 -->
+          <div class="status-indicator" id="status-indicator" title="实时连接正常">
+            <span class="pulse-dot"></span>
+            <span class="status-text hide-mobile" id="status-text">在线</span>
+          </div>
+
+          <!-- 扫码互传按钮 -->
+          <button class="btn btn-outline btn-sm btn-icon-mobile" id="btn-show-qr" title="手机扫码直达本空间">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+            <span class="hide-mobile">扫码</span>
+          </button>
+
+          <!-- 退出/切换口令 -->
+          <button class="btn btn-ghost btn-sm btn-icon-mobile" id="btn-switch-room" title="切换口令">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+            <span class="hide-mobile">切换</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- 主要内容区域 -->
+      <main class="main-content">
+        <!-- 发送面板 -->
+        <section class="publish-panel">
+          <!-- 标签切换：发文字 / 传文件与图片 -->
+          <div class="publish-tabs">
+            <button class="tab-btn active" data-tab="text" id="tab-btn-text">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+              <span>发送文字</span>
+            </button>
+            <button class="tab-btn" data-tab="upload" id="tab-btn-upload">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+              <span>传图与文件</span>
+            </button>
+          </div>
+
+          <!-- 发文字面板 -->
+          <div class="tab-pane active" id="pane-text">
+            <div class="textarea-box">
+              <textarea 
+                id="text-input" 
+                rows="3" 
+                placeholder="在此输入或粘贴需要同步的文字... (支持多行文字；快捷键 Ctrl/Cmd + Enter 快速发送；在屏幕任意处直接按 Ctrl+V 可粘贴截图或文字)"
+              ></textarea>
+              <div class="textarea-footer">
+                <span class="char-count" id="char-count">0 字</span>
+                <div class="actions">
+                  <button type="button" class="btn btn-ghost btn-xs" id="btn-clear-text">清空</button>
+                  <button type="button" class="btn btn-primary" id="btn-send-text">
+                    <span>发送文字</span>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 传文件与图片面板 -->
+          <div class="tab-pane" id="pane-upload">
+            <div class="dropzone" id="dropzone">
+              <input type="file" id="file-input" multiple style="display: none;">
+              <div class="dropzone-inner">
+                <div class="dropzone-icon">
+                  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                    <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                    <polyline points="21 15 16 10 5 21"></polyline>
+                  </svg>
+                </div>
+                <h4>点击或拖拽图片、文件到这里上传</h4>
+                <p class="dropzone-tip">支持各类照片、视频、PDF、文档等任意文件；也可在屏幕直接按 Ctrl+V 粘贴截图发送</p>
+                <div class="dropzone-buttons">
+                  <button type="button" class="btn btn-outline" id="btn-select-images">
+                    📷 拍照 / 选择图片
+                  </button>
+                  <button type="button" class="btn btn-primary" id="btn-select-files">
+                    📁 选择各类文件
+                  </button>
+                </div>
+              </div>
+            </div>
+            <!-- 上传进度展示 -->
+            <div id="upload-progress-box" class="upload-progress-box" style="display: none;">
+              <div class="progress-info">
+                <span id="upload-filename">正在上传...</span>
+                <span id="upload-percent">0%</span>
+              </div>
+              <div class="progress-bar">
+                <div class="progress-bar-inner" id="progress-bar-fill"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 列表工具栏：分类过滤与搜索 -->
+        <section class="filter-toolbar">
+          <div class="filter-tabs" id="filter-tabs">
+            <button class="filter-chip active" data-filter="all">全部 <span class="badge-count" id="count-all">0</span></button>
+            <button class="filter-chip" data-filter="text">文字 <span class="badge-count" id="count-text">0</span></button>
+            <button class="filter-chip" data-filter="image">图片 <span class="badge-count" id="count-image">0</span></button>
+            <button class="filter-chip" data-filter="file">文件 <span class="badge-count" id="count-file">0</span></button>
+          </div>
+
+          <div class="toolbar-actions">
+            <div class="search-box">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              <input type="text" id="search-input" placeholder="搜索内容...">
+            </div>
+            <button class="btn btn-ghost btn-sm btn-icon" id="btn-clear-room" title="清空所有记录">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            </button>
+          </div>
+        </section>
+
+        <!-- 内容列表卡片流 -->
+        <section class="items-container" id="items-container">
+          <!-- 动态加载或空状态 -->
+          <div class="empty-state" id="empty-state">
+            <div class="empty-icon">📭</div>
+            <h3>当前空间暂无内容</h3>
+            <p>在上方输入文字或上传文件，输入口令 <strong id="empty-hint-code">------</strong> 的手机和电脑将即时同步</p>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- ==================== 3. 模态弹窗组件 ==================== -->
+    
+    <!-- 设备密码器安全管理弹窗 -->
+    <div id="modal-security" class="modal-overlay" style="display: none;">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>🔐 设备密码器安全保护</h3>
+          <button class="btn-close" id="btn-close-security">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="security-intro-box">
+            <div class="security-intro-icon">🛡️</div>
+            <div class="security-intro-text">
+              <h4>将安全性交给物理设备</h4>
+              <p>利用设备自带的密码器（如 Mac Touch ID、Windows Hello、iOS Face ID、安卓指纹）。开启后，进入此口令时默认弹出生物验证，物理硬件守护。</p>
+            </div>
+          </div>
+
+          <!-- 未开启状态 -->
+          <div id="sec-view-disabled" class="sec-status-box">
+            <div class="sec-badge sec-badge-off">当前状态：未开启设备锁</div>
+            <p class="sec-desc">点击下方按钮并轻触设备的指纹器，即可将当前设备与此口令绑定。</p>
+            <button class="btn btn-primary btn-block" id="btn-enable-security">
+              <span>👆 立即开启此设备生物认证</span>
+            </button>
+          </div>
+
+          <!-- 已开启状态 -->
+          <div id="sec-view-enabled" class="sec-status-box" style="display: none;">
+            <div class="sec-badge sec-badge-on">当前状态：已受到设备生物锁保护</div>
+            <p class="sec-desc">该口令受设备硬件加密保护。下次进入口令时，将默认弹出系统指纹或面容验证。</p>
+            
+            <div class="sec-device-list">
+              <div class="sec-device-title">已授权的设备密码器：</div>
+              <div id="sec-device-items" class="sec-device-items"></div>
+            </div>
+
+            <div class="sec-actions-row">
+              <button class="btn btn-outline btn-sm" id="btn-add-device">
+                ➕ 为此设备添加指纹信任
+              </button>
+              <button class="btn btn-danger-ghost btn-sm" id="btn-disable-security">
+                关闭设备保护
+              </button>
+            </div>
+          </div>
+
+          <!-- HTTPS 局域网提醒 -->
+          <div id="sec-https-warning" class="sec-warning-box" style="display: none;">
+            <span class="warn-icon">💡</span>
+            <div class="warn-text">
+              <p>移动端设备生物密码器需要安全上下文，请使用 HTTPS 访问。</p>
+              <a href="#" id="link-switch-https" class="btn btn-outline btn-xs">一键切换到 HTTPS</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 手机扫码直达弹窗 -->
+    <div id="modal-qr" class="modal-overlay" style="display: none;">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>手机扫码直达</h3>
+          <button class="btn-close" id="btn-close-qr">&times;</button>
+        </div>
+        <div class="modal-body text-center">
+          <p class="qr-intro">用手机微信或自带相机扫一扫，免输口令直接进入本空间：</p>
+          <div class="qr-image-wrapper">
+            <img id="qr-image" src="" alt="二维码">
+          </div>
+          <div class="qr-url-box">
+            <span id="qr-url-text">http://...</span>
+            <button class="btn btn-ghost btn-xs" id="btn-copy-url">复制链接</button>
+          </div>
+          <div class="qr-tip">💡 支持同一 Wi-Fi 内网秒传，或公网域名直连</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 修改文字弹窗 -->
+    <div id="modal-edit-text" class="modal-overlay" style="display: none;">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>编辑文字内容</h3>
+          <button class="btn-close" id="btn-close-edit">&times;</button>
+        </div>
+        <div class="modal-body">
+          <textarea id="edit-text-input" rows="6" class="edit-textarea"></textarea>
+          <div class="modal-actions">
+            <button class="btn btn-secondary" id="btn-cancel-edit">取消</button>
+            <button class="btn btn-primary" id="btn-save-edit">保存更新</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 图片大图预览 Lightbox -->
+    <div id="lightbox" class="lightbox-overlay" style="display: none;">
+      <div class="lightbox-toolbar">
+        <span id="lightbox-filename" class="lightbox-title">图片预览</span>
+        <div class="lightbox-actions">
+          <a id="lightbox-download" href="#" download class="btn btn-ghost btn-sm text-white">下载原图</a>
+          <button id="lightbox-close" class="btn btn-ghost btn-sm text-white">&times;</button>
+        </div>
+      </div>
+      <div class="lightbox-content">
+        <img id="lightbox-image" src="" alt="预览大图">
+      </div>
+    </div>
+
+    <!-- 全局轻提示 Toast -->
+    <div id="toast" class="toast" style="display: none;"></div>
+
+  </div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>

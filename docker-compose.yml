@@ -1,0 +1,26 @@
+services:
+  wecopy:
+    # 如使用本地构建，请保留 build 配置；若直接使用 Docker Hub 镜像，请注释 build 并启用 image
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: wecopy:latest
+    container_name: wecopy
+    restart: unless-stopped
+    ports:
+      - "3000:3000"   # HTTP 访问端口
+      - "3443:3443"   # HTTPS 移动端生物识别/指纹锁端口
+    environment:
+      - PORT=3000
+      - HTTPS_PORT=3443
+      - NODE_ENV=production
+    volumes:
+      # 持久化数据目录：映射宿主机 ./data，容器销毁或更新镜像数据永不丢失
+      # 包含 SQLite 数据库 (wecopy.db) 与上传文件 (uploads/)
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api/info"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
