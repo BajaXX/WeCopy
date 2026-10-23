@@ -7,7 +7,6 @@ on:
       - master
     tags:
       - 'v*.*.*'
-      - 'v*.*'
   workflow_dispatch: # 支持在 GitHub 页面手动点击触发构建
 
 env:
@@ -18,9 +17,11 @@ jobs:
   build-and-push:
     name: 构建跨架构镜像 (AMD64 & ARM64)
     runs-on: ubuntu-latest
+    # 发版脚本会同时推送「发布提交」与「版本 tag」，两者各触发一次；
+    # 这里跳过发布提交那次分支构建，仅由 tag 构建正式镜像，避免重复构建
+    if: ${{ !(github.ref_type == 'branch' && startsWith(github.event.head_commit.message, '发布版本 v')) }}
     permissions:
       contents: read
-      packages: write
 
     steps:
       - name: 检出仓库代码
@@ -43,11 +44,19 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ secrets.DOCKERHUB_USERNAME || secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}
+          # latest 仅跟随正式版本 (tag)，主分支日常提交只更新 edge
+          flavor: |
+            latest=false
           tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' }}
+            # 推送 v1.2.3 这样的 tag => 1.2.3 / 1.2 / 1 / latest
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=sha,format=short
+            type=semver,pattern={{major}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            # 推送主分支 => edge (最新开发版，仅供测试) 与对应提交的短 sha
+            type=edge,branch=main
+            type=edge,branch=master
+            type=sha,format=short,enable=${{ github.ref_type == 'branch' }}
 
       - name: 构建并推送跨架构 Docker 镜像
         uses: docker/build-push-action@v6

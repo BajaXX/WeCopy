@@ -7,3 +7,7 @@ data/uploads/*
 data/cert/
 .DS_Store
 *.log
+.env
+
+# 本地发版脚本 (仅本机使用，不提交)
+release.sh
