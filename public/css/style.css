@@ -2496,6 +2496,8 @@ a {
   border: 1px solid #bbf7d0;
   border-radius: var(--radius-sm);
   font-size: 0.78rem;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .p2p-status-bar.warning {
@@ -2558,13 +2560,27 @@ a {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   margin-bottom: 10px;
 }
 
+/* 标题区可收缩：文件名过长时省略，保证右侧「取消传输」始终可见 */
 .p2p-panel-title {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.p2p-panel-title > div {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.p2p-panel-header .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .p2p-panel-icon {
@@ -2576,17 +2592,22 @@ a {
   font-size: 0.92rem;
   font-weight: 600;
   color: var(--gray-900);
-  max-width: 280px;
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.p2p-panel-icon {
+  flex-shrink: 0;
+}
+
 .p2p-panel-channel {
   font-size: 0.72rem;
   color: var(--primary);
-  display: inline-block;
+  display: block;
   margin-top: 2px;
+  word-break: break-all;
 }
 
 .p2p-progress-inner {

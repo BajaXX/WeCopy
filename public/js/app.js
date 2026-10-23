@@ -72,7 +72,6 @@
     btnRandomCode: document.getElementById('btn-random-code'),
     recentCodesBox: document.getElementById('recent-codes-box'),
     recentCodesList: document.getElementById('recent-codes-list'),
-    serverLanHint: document.getElementById('server-lan-hint'),
 
     // 密码解锁卡片
     passwordAuthCard: document.getElementById('password-auth-card'),
@@ -983,9 +982,10 @@
     }
 
     // 检查是否非 HTTPS 且非 localhost (局域网移动端提示)
-    if (!window.isSecureContext && state.serverInfo && state.serverInfo.primaryHttpsUrl) {
+    if (!window.isSecureContext && state.serverInfo && state.serverInfo.httpsPort) {
       dom.secHttpsWarning.style.display = 'flex';
-      dom.linkSwitchHttps.href = `${state.serverInfo.primaryHttpsUrl}/?code=${state.roomCode}`;
+      // 基于用户当前访问的主机名拼接，不依赖服务端返回的任何地址
+      dom.linkSwitchHttps.href = `https://${window.location.hostname}:${state.serverInfo.httpsPort}/?code=${state.roomCode}`;
     } else {
       dom.secHttpsWarning.style.display = 'none';
     }
@@ -1386,11 +1386,22 @@
     }, 2000);
   }
 
-  function handleFilesInput(fileList) {
+  async function handleFilesInput(fileList) {
     if (!fileList || fileList.length === 0) return;
     if (!state.roomCode) return;
 
     if (state.transferMode === 'p2p') {
+      // 移动端从系统文件选择器返回后实时连接可能已断开：先确保连接可用，
+      // 否则发送请求会被静默丢弃，接收端永远收不到确认弹窗
+      const link = await ensureWsOpen();
+      if (!link.ok) {
+        showToast('⚠️ 与服务的实时连接尚未恢复，请稍后重试', 4500);
+        return;
+      }
+      if (link.reconnected) {
+        // 等待服务端推送最新的在线设备列表
+        await new Promise((r) => setTimeout(r, 600));
+      }
       const otherClients = state.onlineClients.filter((c) => c.clientId !== state.clientId);
       if (otherClients.length === 0) {
         showToast('⚠️ 当前空间暂无其他在线设备！实时直传需双方同时在线，请先使用另一设备进入同一口令，或切换为【异步传输】', 4500);
@@ -1588,8 +1599,8 @@
       dom.p2pPanelPercent.textContent = '0%';
       dom.p2pPanelStats.textContent = `0 B / ${formatFileSize(file.size)}`;
 
-      // 向房间在线设备广播发送请求
-      p2pManager.sendWs({
+      // 向房间在线设备广播发送请求 (发送失败必须明确告知，不能假装已发出)
+      const sent = p2pManager.sendWs({
         type: 'p2p_request',
         fileId,
         fileName: file.name,
@@ -1598,6 +1609,12 @@
         senderId: state.clientId,
         senderDevice: state.deviceName
       });
+
+      if (!sent) {
+        p2pManager.cleanup();
+        showToast('⚠️ 发送请求失败：实时连接已断开，请稍后重试', 4500);
+        return;
+      }
 
       showToast(`已向房间在线设备发起直传请求: ${file.name}`);
     },
@@ -1616,7 +1633,7 @@
 
       state.activeP2P.targetId = data.responderId;
       state.activeP2P.targetDevice = data.responderDevice;
-      dom.p2pPanelChannel.textContent = `⚡ 对方已同意，正在建立 WebRTC 直连 (${data.responderDevice})...`;
+      dom.p2pPanelChannel.textContent = `⚡ 对方已同意，正在建立 P2P 直连 (${data.responderDevice})...`;
 
       // 建立 WebRTC RTCPeerConnection
       try {
@@ -1641,7 +1658,7 @@
         p2pManager.dataChannel.onopen = () => {
           channelOpened = true;
           clearTimeout(p2pManager.fallbackTimer);
-          dom.p2pPanelChannel.textContent = `⚡ WebRTC P2P 端到端直传中 (${state.activeP2P.targetDevice})`;
+          dom.p2pPanelChannel.textContent = `⚡ P2P 直连传输中 (${state.activeP2P.targetDevice})`;
           p2pManager.sendChunksViaDataChannel();
         };
 
@@ -1654,7 +1671,7 @@
           if (!channelOpened && state.activeP2P && !p2pManager.isCancelled) {
             console.log('WebRTC 握手超时，自动降级为 WebSocket 实时中继传输');
             state.activeP2P.mode = 'relay';
-            dom.p2pPanelChannel.textContent = `🔄 已自动切换为 WebSocket 流式中继传输 (${state.activeP2P.targetDevice})`;
+            dom.p2pPanelChannel.textContent = `🔄 直连受限，已自动切换为中继传输 (${state.activeP2P.targetDevice})`;
             p2pManager.sendChunksViaWebSocketRelay();
           }
         }, 5000);
@@ -1672,7 +1689,7 @@
       } catch (err) {
         console.warn('WebRTC 初始化异常，降级 WebSocket 中继:', err);
         state.activeP2P.mode = 'relay';
-        dom.p2pPanelChannel.textContent = `🔄 切换为 WebSocket 实时流式中继传输 (${state.activeP2P.targetDevice})`;
+        dom.p2pPanelChannel.textContent = `🔄 直连受限，已自动切换为中继传输 (${state.activeP2P.targetDevice})`;
         p2pManager.sendChunksViaWebSocketRelay();
       }
     },
@@ -1768,7 +1785,7 @@
           p2pManager.pc.ondatachannel = (event) => {
             p2pManager.dataChannel = event.channel;
             p2pManager.dataChannel.binaryType = 'arraybuffer';
-            dom.p2pPanelChannel.textContent = `⚡ WebRTC P2P 直传接收中 (${state.activeP2P.senderDevice})`;
+            dom.p2pPanelChannel.textContent = `⚡ P2P 直连接收中 (${state.activeP2P.senderDevice})`;
 
             p2pManager.dataChannel.onmessage = (e) => {
               p2pManager.receiveChunk(e.data);
@@ -1900,7 +1917,7 @@
         return;
       }
       state.activeP2P.mode = 'relay';
-      dom.p2pPanelChannel.textContent = `🔄 正在通过 WebSocket 流式中继接收 (${state.activeP2P.senderDevice})`;
+      dom.p2pPanelChannel.textContent = `🔄 正在通过中继接收 (${state.activeP2P.senderDevice})`;
 
       const arrayBuffer = p2pManager.base64ToArrayBuffer(data.chunkData);
       p2pManager.receiveChunk(arrayBuffer);
@@ -1981,8 +1998,14 @@
     // 发送 WebSocket 消息包装
     sendWs(payload) {
       if (state.ws && state.ws.readyState === WebSocket.OPEN) {
-        state.ws.send(JSON.stringify(payload));
+        try {
+          state.ws.send(JSON.stringify(payload));
+          return true;
+        } catch (e) {
+          console.warn('WebSocket 发送失败:', e);
+        }
       }
+      return false;
     },
 
     // 二进制与 Base64 互转辅助
@@ -2007,18 +2030,40 @@
 
   /* ==================== WebSocket 实时同步与信令通道 ==================== */
 
-  function connectWebSocket() {
+  /**
+   * 建立 WebSocket 连接
+   * - 已有同一口令的连接且处于 连接中/已连接 时直接复用，不重复建立
+   * - 每个 socket 的回调只处理「自己」的事件，替换下来的旧连接不会再触发重连
+   *   (否则旧连接 onclose 会再次触发重连，形成每 3 秒断开重连的死循环，
+   *    导致在线设备状态不停地闪烁，信令也可能恰好丢在断线空档里)
+   */
+  function connectWebSocket(force = false) {
     if (!state.roomCode) return;
-    if (state.ws) {
-      try { state.ws.close(); } catch (e) {}
+
+    const cur = state.ws;
+    if (
+      cur && !force && state.wsRoom === state.roomCode &&
+      (cur.readyState === WebSocket.OPEN || cur.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
+
+    clearTimeout(state.wsReconnectTimer);
+    clearInterval(state.wsHeartbeatTimer);
+    if (cur) {
+      cur.onopen = cur.onmessage = cur.onclose = cur.onerror = null;
+      try { cur.close(); } catch (e) {}
     }
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${window.location.host}?code=${state.roomCode}&clientId=${encodeURIComponent(state.clientId)}&deviceName=${encodeURIComponent(state.deviceName)}`;
 
-    state.ws = new WebSocket(wsUrl);
+    const ws = new WebSocket(wsUrl);
+    state.ws = ws;
+    state.wsRoom = state.roomCode;
 
-    state.ws.onopen = () => {
+    ws.onopen = () => {
+      if (state.ws !== ws) return;
       dom.statusIndicator.classList.remove('offline');
       dom.statusText.textContent = '实时在线';
 
@@ -2032,15 +2077,16 @@
       // 启动应用层保活心跳 (每 12 秒)，防止 NAT 超时或断线假死
       clearInterval(state.wsHeartbeatTimer);
       state.wsHeartbeatTimer = setInterval(() => {
-        if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+        if (state.ws === ws && ws.readyState === WebSocket.OPEN) {
           try {
-            state.ws.send(JSON.stringify({ type: 'ping' }));
+            ws.send(JSON.stringify({ type: 'ping' }));
           } catch (e) {}
         }
       }, 12000);
     };
 
-    state.ws.onmessage = (event) => {
+    ws.onmessage = (event) => {
+      if (state.ws !== ws) return;
       try {
         const msg = JSON.parse(event.data);
         handleWsMessage(msg);
@@ -2049,7 +2095,8 @@
       }
     };
 
-    state.ws.onclose = () => {
+    ws.onclose = () => {
+      if (state.ws !== ws) return;
       clearInterval(state.wsHeartbeatTimer);
       dom.statusIndicator.classList.add('offline');
       dom.statusText.textContent = '重连中...';
@@ -2061,10 +2108,34 @@
       }, 3000);
     };
 
-    state.ws.onerror = () => {
+    ws.onerror = () => {
+      if (state.ws !== ws) return;
       dom.statusIndicator.classList.add('offline');
       dom.statusText.textContent = '连接异常';
     };
+  }
+
+  /**
+   * 确保 WebSocket 处于已连接状态 (移动端从系统文件选择器返回后，连接可能已被系统回收)
+   * @returns {Promise<{ok: boolean, reconnected: boolean}>}
+   */
+  function ensureWsOpen(timeoutMs = 6000) {
+    return new Promise((resolve) => {
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+        return resolve({ ok: true, reconnected: false });
+      }
+      connectWebSocket();
+      const start = Date.now();
+      const timer = setInterval(() => {
+        if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+          clearInterval(timer);
+          resolve({ ok: true, reconnected: true });
+        } else if (Date.now() - start > timeoutMs) {
+          clearInterval(timer);
+          resolve({ ok: false, reconnected: true });
+        }
+      }, 100);
+    });
   }
 
   // 页面关闭或切走时，主动告知服务端设备离线并断开
@@ -2081,15 +2152,21 @@
   }
 
   window.addEventListener('beforeunload', notifyDeviceLeave);
-  window.addEventListener('pagehide', notifyDeviceLeave);
+  window.addEventListener('pagehide', (e) => {
+    // 进入 bfcache (persisted) 的页面之后还会被恢复，此时不主动下线，由 pageshow 恢复连接
+    if (!e.persisted) notifyDeviceLeave();
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted && state.roomCode) connectWebSocket(true);
+  });
 
   // 移动端前后台切换 / 锁屏唤醒快速保活
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && state.roomCode) {
-      if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
-        console.log('[设备唤醒] 页面切回前台，正在恢复 WebSocket 连接...');
+      if (!state.ws || state.ws.readyState > WebSocket.OPEN) {
+        console.log('[设备唤醒] 页面切回前台，正在恢复实时连接...');
         connectWebSocket();
-      } else {
+      } else if (state.ws.readyState === WebSocket.OPEN) {
         try {
           state.ws.send(JSON.stringify({ type: 'ping' }));
         } catch (e) {}
@@ -2098,8 +2175,8 @@
   });
 
   window.addEventListener('online', () => {
-    if (state.roomCode && (!state.ws || state.ws.readyState !== WebSocket.OPEN)) {
-      console.log('[网络恢复] 检测到网络已连接，正在重建 WebSocket 通道...');
+    if (state.roomCode && (!state.ws || state.ws.readyState > WebSocket.OPEN)) {
+      console.log('[网络恢复] 检测到网络已连接，正在重建实时连接...');
       connectWebSocket();
     }
   });
@@ -2145,11 +2222,13 @@
     else if (type === 'online_count') {
       const count = Number(msg.count ?? data?.count) || 1;
       const clients = msg.clients || data?.clients || [];
+      const changed = JSON.stringify(clients.map((c) => c.clientId).sort()) !==
+        JSON.stringify((state.onlineClients || []).map((c) => c.clientId).sort());
       state.onlineCount = count;
       state.onlineClients = clients;
       dom.statusText.textContent = `${state.onlineCount} 台设备在线`;
       updateP2POnlineUI();
-      console.log(`[在线感知] 空间设备同步: 共 ${count} 台在线`, clients);
+      if (changed) console.log(`[在线感知] 空间设备变化: 共 ${count} 台在线`, clients);
     } 
     // 3. 安全策略同步
     else if (type === 'security_updated') {
@@ -2344,7 +2423,7 @@
       const sender = item.file?.senderDevice || '发送端';
       const receiver = item.file?.receiverDevice || '接收端';
       const isRelay = item.file?.transferMode === 'relay';
-      const modeText = isRelay ? 'WebSocket 内存中继' : 'WebRTC P2P 直连';
+      const modeText = isRelay ? '中继传输' : 'P2P 直连';
       const icon = getFileIcon(fileName);
 
       return `
@@ -2478,12 +2557,14 @@
   async function openQrModal() {
     if (!state.roomCode) return;
     
-    // 如果是 HTTPS，手机扫码优先使用 HTTPS 链接以支持设备指纹锁
+    // 默认使用用户当前访问的地址 (公网域名、反向代理等均适用)；
+    // 仅当在本机用 localhost 打开时，服务端才会返回局域网地址，用于生成手机可扫的二维码
     let baseUrl = window.location.origin;
-    if (window.location.protocol === 'https:' && state.serverInfo && state.serverInfo.primaryHttpsUrl) {
-      baseUrl = state.serverInfo.primaryHttpsUrl;
-    } else if (state.serverInfo && state.serverInfo.primaryUrl) {
-      baseUrl = state.serverInfo.primaryUrl;
+    const info = state.serverInfo || {};
+    if (window.location.protocol === 'https:' && info.lanHttpsOrigin) {
+      baseUrl = info.lanHttpsOrigin;
+    } else if (info.lanOrigin) {
+      baseUrl = info.lanOrigin;
     }
     const fullRoomUrl = `${baseUrl}/?code=${state.roomCode}`;
 
@@ -2496,7 +2577,7 @@
     dom.modalQr.style.display = 'none';
   }
 
-  /* ==================== 获取服务与局域网信息 ==================== */
+  /* ==================== 获取服务公开信息 ==================== */
 
   async function fetchServerInfo() {
     try {
@@ -2504,12 +2585,9 @@
       const data = await res.json();
       if (data.success) {
         state.serverInfo = data;
-        if (data.primaryIp) {
-          dom.serverLanHint.textContent = `局域网服务运行于: ${data.primaryUrl}`;
-        }
       }
     } catch (e) {
-      dom.serverLanHint.textContent = '局域网状态就绪';
+      console.warn('获取服务信息失败:', e);
     }
   }
 
@@ -2768,7 +2846,8 @@
     if (dom.btnSelectFiles) {
       dom.btnSelectFiles.addEventListener('click', () => {
         if (dom.fileInput) {
-          dom.fileInput.removeAttribute('accept');
+          // 明确声明接受任意类型，避免部分移动端浏览器只弹出相机/相册选择器
+          dom.fileInput.accept = '*/*';
           dom.fileInput.click();
         }
       });

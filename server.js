@@ -119,24 +119,41 @@ const upload = multer({
 ============================================================ */
 
 /**
- * 获取服务网络信息（IP列表、访问地址等）
+ * 判断请求是否为「本机直接访问」(经 localhost / 127.0.0.1 直连，且未经反向代理)
+ * 只有这种情况下才可以安全地告知本机的局域网地址，公网 / 反向代理访问绝不返回。
+ */
+function isDirectLocalRequest(req) {
+  const remote = req.socket.remoteAddress || '';
+  const isLoopback = remote === '::1' || remote === '127.0.0.1' || remote === '::ffff:127.0.0.1';
+  const viaProxy = Boolean(req.headers['x-forwarded-for'] || req.headers['x-forwarded-host'] || req.headers['x-real-ip'] || req.headers.forwarded);
+  const hostname = (req.headers.host || '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+  return isLoopback && !viaProxy && isLocalHost;
+}
+
+/**
+ * 获取服务公开信息
+ * 注意：不向外暴露服务器的内网 IP / 网卡信息。
  */
 app.get('/api/info', (req, res) => {
-  const ipList = getLocalIpAddresses();
-  const primaryIp = ipList[0]?.address || 'localhost';
   const ossCfg = getOssConfig();
-
-  res.json({
+  const info = {
     success: true,
-    port: currentHttpPort,
-    httpsPort: currentHttpsPort,
-    ipList,
-    primaryIp,
-    primaryUrl: ipList[0] ? `http://${primaryIp}:${currentHttpPort}` : `http://localhost:${currentHttpPort}`,
-    primaryHttpsUrl: currentHttpsPort ? (ipList[0] ? `https://${primaryIp}:${currentHttpsPort}` : `https://localhost:${currentHttpsPort}`) : null,
+    httpsPort: currentHttpsPort || null,
     // 仅告知前端「异步传输」走哪条通道，不暴露任何存储细节
     asyncDirect: ossCfg.enabled
-  });
+  };
+
+  // 开发者在本机用 localhost 打开时，附带局域网地址，方便生成手机可扫的二维码
+  if (isDirectLocalRequest(req)) {
+    const lanIp = getLocalIpAddresses()[0]?.address;
+    if (lanIp) {
+      info.lanOrigin = `http://${lanIp}:${currentHttpPort}`;
+      info.lanHttpsOrigin = currentHttpsPort ? `https://${lanIp}:${currentHttpsPort}` : null;
+    }
+  }
+
+  res.json(info);
 });
 
 /**

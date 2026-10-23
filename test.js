@@ -85,7 +85,20 @@ async function runTests() {
   if (infoRes.status !== 200 || !infoRes.data.success) {
     throw new Error('GET /api/info 测试失败: ' + JSON.stringify(infoRes));
   }
-  console.log('   ✅ 获取网络信息成功, 主IP:', infoRes.data.primaryIp, 'HTTPS端口:', infoRes.data.httpsPort);
+  console.log('   ✅ 获取服务信息成功, HTTPS端口:', infoRes.data.httpsPort);
+
+  // 不得暴露内网 IP：既不含 ipList/primaryIp 等字段，经反向代理 / 非 localhost 访问时也不返回局域网地址
+  if ('ipList' in infoRes.data || 'primaryIp' in infoRes.data || 'primaryUrl' in infoRes.data || 'primaryHttpsUrl' in infoRes.data) {
+    throw new Error('/api/info 不应暴露内网地址字段: ' + JSON.stringify(infoRes.data));
+  }
+  const proxiedInfo = await request(`${BASE}/api/info`, { headers: { 'X-Forwarded-For': '1.2.3.4' } });
+  const hostInfo = await request(`${BASE}/api/info`, { headers: { Host: 'wc.example.com' } });
+  for (const r of [proxiedInfo, hostInfo]) {
+    if (r.data.lanOrigin || r.data.lanHttpsOrigin) {
+      throw new Error('经反向代理 / 域名访问时不应返回局域网地址: ' + JSON.stringify(r.data));
+    }
+  }
+  console.log('   ✅ /api/info 不暴露内网地址 (含反向代理与域名访问场景)');
 
   // 生成唯一测试口令 (纯6位字母数字)
   const baseCodeRaw = ('T' + crypto.randomBytes(3).toString('hex')).slice(0, 6);
