@@ -134,16 +134,50 @@
                 </div>
               </form>
 
-              <!-- 设备生物识别/密码器校验卡片 (当检测到口令开启加密时显示) -->
-              <div id="biometric-auth-card" class="biometric-auth-card" style="display: none;">
+              <!-- 空间密码校验卡片 (跨设备访问时使用) -->
+              <div id="password-auth-card" class="auth-card" style="display: none;">
                 <div class="bio-icon-pulse">
                   <span class="bio-icon">🔐</span>
                 </div>
-                <h4>受设备密码器保护</h4>
+                <h4>空间已受安全保护</h4>
+                <p class="bio-tip" id="pwd-auth-tip">请输入该空间的访问密码进行验证解锁</p>
+                <form id="password-auth-form" class="auth-form">
+                  <div class="code-input-wrapper">
+                    <input 
+                      type="password" 
+                      id="password-auth-input" 
+                      placeholder="输入空间访问密码" 
+                      autocomplete="current-password"
+                    />
+                  </div>
+                  <div class="form-actions">
+                    <button type="submit" class="btn btn-primary btn-block btn-lg" id="btn-verify-password">
+                      <span>验证并进入空间</span>
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-block" id="btn-switch-to-bio" style="display: none;">
+                      <span>👆 使用本设备指纹/Face ID 解锁</span>
+                    </button>
+                    <button type="button" class="btn btn-ghost btn-xs btn-block" id="btn-cancel-pwd-auth">
+                      返回重新输入口令
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <!-- 设备生物识别/密码器校验卡片 (当检测到本设备支持且开启过时显示) -->
+              <div id="biometric-auth-card" class="auth-card biometric-auth-card" style="display: none;">
+                <div class="bio-icon-pulse">
+                  <span class="bio-icon">👆</span>
+                </div>
+                <h4>设备生物识别解锁</h4>
                 <p class="bio-tip" id="bio-tip-text">正在唤起系统的指纹 / 面容 / 锁屏密码器验证...</p>
                 <div class="bio-actions">
                   <button type="button" class="btn btn-primary btn-block" id="btn-trigger-bio">
-                    <span>👆 再次唤起指纹/面容解锁</span>
+                    <span>👆 唤起设备指纹/面容解锁</span>
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-block" id="btn-switch-to-password">
+                    <span>🔑 使用空间访问密码解锁</span>
                   </button>
                   <button type="button" class="btn btn-ghost btn-xs btn-block" id="btn-cancel-bio">
                     返回重新输入口令
@@ -219,6 +253,13 @@
               <div class="bento-icon">🌐</div>
               <h3>局域网 + 公网部署双重支持</h3>
               <p>既能在家庭、办公室同一网络下免流量高速直传，也能部署至云服务器、NAS 并配置域名与 Nginx 反向代理，随时随地跨公网漫游互通。</p>
+            </div>
+
+            <!-- 特性 7 -->
+            <div class="bento-card">
+              <div class="bento-icon">⚡</div>
+              <h3>P2P 实时直传与 30 天无感工作台</h3>
+              <p>支持 WebRTC 端到端纯数据通道直传与 WebSocket 流式中继自动降级；口令空间提供 30 天免密凭据持久化，日常刷新直接进入工作区，主动切换口令即刻安全退出。</p>
             </div>
           </div>
         </div>
@@ -384,6 +425,8 @@ npm start</code></pre>
             <a href="#features" class="footer-link">功能特性</a>
             <span class="footer-divider">·</span>
             <a href="#deploy" class="footer-link">私有部署</a>
+            <span class="footer-divider">·</span>
+            <a href="#" class="footer-link" id="link-landing-debug-log">系统日志</a>
           </div>
         </div>
       </footer>
@@ -425,6 +468,12 @@ npm start</code></pre>
           <button class="btn btn-outline btn-sm btn-icon-mobile" id="btn-show-qr" title="手机扫码直达本空间">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
             <span class="hide-mobile">扫码</span>
+          </button>
+
+          <!-- 系统日志按钮 -->
+          <button class="btn btn-ghost btn-sm btn-icon-mobile" id="btn-open-debug-log" title="系统日志">
+            <span>📋</span>
+            <span class="hide-mobile">日志</span>
           </button>
 
           <!-- 退出/切换口令 -->
@@ -474,6 +523,35 @@ npm start</code></pre>
 
           <!-- 传文件与图片面板 -->
           <div class="tab-pane" id="pane-upload">
+            <!-- 传输模式选择：异步传输 / 实时直传 -->
+            <div class="transfer-mode-selector">
+              <div class="mode-options">
+                <label class="mode-option active" id="label-mode-async">
+                  <input type="radio" name="transfer-mode" value="async" checked>
+                  <div class="mode-info">
+                    <span class="mode-title">☁️ 异步传输</span>
+                    <span class="mode-desc">先上传，其他设备随时都能下载</span>
+                  </div>
+                </label>
+                <label class="mode-option" id="label-mode-p2p">
+                  <input type="radio" name="transfer-mode" value="p2p">
+                  <div class="mode-info">
+                    <span class="mode-title">⚡ 实时直传</span>
+                    <span class="mode-desc">设备间点对点传输，需对方在线并确认</span>
+                  </div>
+                </label>
+              </div>
+
+              <!-- P2P 在线设备检测提示条 -->
+              <div id="p2p-online-status-bar" class="p2p-status-bar" style="display: none;">
+                <div class="p2p-status-dot-wrap">
+                  <span class="p2p-status-dot" id="p2p-status-dot"></span>
+                  <span class="p2p-status-text" id="p2p-status-text">正在检测在线设备...</span>
+                </div>
+                <div class="p2p-tip-badge">双端确认 · 自动穿透/中继</div>
+              </div>
+            </div>
+
             <div class="dropzone" id="dropzone">
               <input type="file" id="file-input" multiple style="display: none;">
               <div class="dropzone-inner">
@@ -484,8 +562,8 @@ npm start</code></pre>
                     <polyline points="21 15 16 10 5 21"></polyline>
                   </svg>
                 </div>
-                <h4>点击或拖拽图片、文件到这里上传</h4>
-                <p class="dropzone-tip">支持各类照片、视频、PDF、文档等任意文件；也可在屏幕直接按 Ctrl+V 粘贴截图发送</p>
+                <h4 id="dropzone-title">点击或拖拽图片、文件到这里上传</h4>
+                <p class="dropzone-tip" id="dropzone-tip">支持各类照片、视频、PDF、文档等任意文件；也可在屏幕直接按 Ctrl+V 粘贴截图发送</p>
                 <div class="dropzone-buttons">
                   <button type="button" class="btn btn-outline" id="btn-select-images">
                     📷 拍照 / 选择图片
@@ -496,7 +574,8 @@ npm start</code></pre>
                 </div>
               </div>
             </div>
-            <!-- 上传进度展示 -->
+
+            <!-- 常规异步上传进度展示 -->
             <div id="upload-progress-box" class="upload-progress-box" style="display: none;">
               <div class="progress-info">
                 <span id="upload-filename">正在上传...</span>
@@ -504,6 +583,27 @@ npm start</code></pre>
               </div>
               <div class="progress-bar">
                 <div class="progress-bar-inner" id="progress-bar-fill"></div>
+              </div>
+            </div>
+
+            <!-- P2P 实时直传传输进度面板 -->
+            <div id="p2p-transfer-panel" class="p2p-transfer-panel" style="display: none;">
+              <div class="p2p-panel-header">
+                <div class="p2p-panel-title">
+                  <span class="p2p-panel-icon" id="p2p-panel-icon">⚡</span>
+                  <div>
+                    <h5 id="p2p-panel-filename">文件名</h5>
+                    <span class="p2p-panel-channel" id="p2p-panel-channel">WebRTC P2P 直连中...</span>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-ghost btn-xs" id="btn-cancel-p2p">取消传输</button>
+              </div>
+              <div class="progress-bar">
+                <div class="progress-bar-inner p2p-progress-inner" id="p2p-progress-fill"></div>
+              </div>
+              <div class="p2p-panel-footer">
+                <span id="p2p-panel-stats">0 MB / 0 MB (0 KB/s)</span>
+                <span id="p2p-panel-percent">0%</span>
               </div>
             </div>
           </div>
@@ -547,45 +647,100 @@ npm start</code></pre>
     <div id="modal-security" class="modal-overlay" style="display: none;">
       <div class="modal-card">
         <div class="modal-header">
-          <h3>🔐 设备密码器安全保护</h3>
+          <h3>🔐 空间密码与设备锁安全管理</h3>
           <button class="btn-close" id="btn-close-security">&times;</button>
         </div>
         <div class="modal-body">
           <div class="security-intro-box">
             <div class="security-intro-icon">🛡️</div>
             <div class="security-intro-text">
-              <h4>将安全性交给物理设备</h4>
-              <p>利用设备自带的密码器（如 Mac Touch ID、Windows Hello、iOS Face ID、安卓指纹）。开启后，进入此口令时默认弹出生物验证，物理硬件守护。</p>
+              <h4>密码跨端漫游 · 设备硬件秒解</h4>
+              <p>设置空间访问密码，防止被轻易探测。跨设备凭密码进入，受信任设备可一键绑定 Touch ID / Face ID / 指纹，实现硬件级免密秒解。</p>
             </div>
           </div>
 
-          <!-- 未开启状态 -->
+          <!-- 1. 未开启保护状态：设置密码与绑定设备锁 -->
           <div id="sec-view-disabled" class="sec-status-box">
-            <div class="sec-badge sec-badge-off">当前状态：未开启设备锁</div>
-            <p class="sec-desc">点击下方按钮并轻触设备的指纹器，即可将当前设备与此口令绑定。</p>
-            <button class="btn btn-primary btn-block" id="btn-enable-security">
-              <span>👆 立即开启此设备生物认证</span>
-            </button>
+            <div class="sec-badge sec-badge-off">当前状态：未开启保护</div>
+            <p class="sec-desc">开启保护需设置空间访问密码，跨设备可通过密码进入；当前设备可同时绑定指纹/面容快捷解锁。</p>
+            
+            <form id="form-setup-security" class="sec-form">
+              <div class="sec-input-group">
+                <label for="sec-password-input">设置空间访问密码：</label>
+                <input 
+                  type="password" 
+                  id="sec-password-input" 
+                  placeholder="请输入至少 4 位访问密码" 
+                  autocomplete="new-password" 
+                  required 
+                  minlength="4"
+                />
+              </div>
+              <div class="sec-input-group">
+                <label for="sec-password-confirm">确认访问密码：</label>
+                <input 
+                  type="password" 
+                  id="sec-password-confirm" 
+                  placeholder="请再次输入访问密码" 
+                  autocomplete="new-password" 
+                  required 
+                  minlength="4"
+                />
+              </div>
+              <div class="sec-checkbox-row" id="sec-bio-checkbox-row">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="sec-bind-bio-checkbox" checked>
+                  <span>同时为当前设备开启指纹 / Face ID 快捷解锁 (推荐)</span>
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-block" id="btn-submit-enable-security">
+                <span>🔒 立即开启空间安全保护</span>
+              </button>
+            </form>
           </div>
 
-          <!-- 已开启状态 -->
+          <!-- 2. 已开启状态：展示设备列表、追加当前设备锁、改密与关闭 -->
           <div id="sec-view-enabled" class="sec-status-box" style="display: none;">
-            <div class="sec-badge sec-badge-on">当前状态：已受到设备生物锁保护</div>
-            <p class="sec-desc">该口令受设备硬件加密保护。下次进入口令时，将默认弹出系统指纹或面容验证。</p>
+            <div class="sec-badge sec-badge-on">当前状态：受空间密码与设备锁保护</div>
+            <p class="sec-desc">该空间受密码保护，任何新设备输入密码即可进入，且可随时为新设备追加设备锁。</p>
             
+            <!-- 当前设备绑定状态与快速绑定引导 -->
+            <div id="sec-current-device-panel" class="sec-current-device-panel">
+              <!-- 动态填充：已绑定当前设备 / 未绑定当前设备 -->
+            </div>
+
             <div class="sec-device-list">
-              <div class="sec-device-title">已授权的设备密码器：</div>
+              <div class="sec-device-title">已绑定的设备密码器列表：</div>
               <div id="sec-device-items" class="sec-device-items"></div>
             </div>
 
             <div class="sec-actions-row">
-              <button class="btn btn-outline btn-sm" id="btn-add-device">
-                ➕ 为此设备添加指纹信任
+              <button class="btn btn-outline btn-sm" id="btn-open-change-pwd">
+                🔑 修改空间密码
               </button>
               <button class="btn btn-danger-ghost btn-sm" id="btn-disable-security">
-                关闭设备保护
+                关闭空间保护
               </button>
             </div>
+          </div>
+
+          <!-- 3. 修改密码状态视图 -->
+          <div id="sec-view-change-pwd" class="sec-status-box" style="display: none;">
+            <div class="sec-badge">修改空间访问密码</div>
+            <form id="form-change-password" class="sec-form">
+              <div class="sec-input-group">
+                <label for="pwd-old-input">原访问密码：</label>
+                <input type="password" id="pwd-old-input" placeholder="请输入原访问密码" required>
+              </div>
+              <div class="sec-input-group">
+                <label for="pwd-new-input">新访问密码：</label>
+                <input type="password" id="pwd-new-input" placeholder="输入至少 4 位新密码" required minlength="4">
+              </div>
+              <div class="sec-actions-row">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-cancel-change-pwd">取消</button>
+                <button type="submit" class="btn btn-primary btn-sm" id="btn-submit-change-pwd">确认修改</button>
+              </div>
+            </form>
           </div>
 
           <!-- HTTPS 局域网提醒 -->
@@ -634,6 +789,45 @@ npm start</code></pre>
             <button class="btn btn-secondary" id="btn-cancel-edit">取消</button>
             <button class="btn btn-primary" id="btn-save-edit">保存更新</button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 实时文件直传接收确认弹窗 -->
+    <div id="modal-p2p-incoming" class="modal-overlay" style="display: none;">
+      <div class="modal-card p2p-incoming-card">
+        <div class="modal-header">
+          <h3>⚡ 收到实时文件直传请求</h3>
+        </div>
+        <div class="modal-body text-center">
+          <div class="p2p-file-preview-icon">📁</div>
+          <h4 id="p2p-incoming-filename" class="p2p-incoming-name">文件名.zip</h4>
+          <p class="p2p-incoming-meta" id="p2p-incoming-meta">大小: 12.5 MB · 发送方: MacBook Pro</p>
+          <div class="p2p-incoming-notice">
+            <span>🛡️ 本次传输为点对点端到端直传，文件不会保存在服务器硬盘。确认后将立即开始实时接收并保存至本地。</span>
+          </div>
+          <div class="modal-actions">
+            <button class="btn btn-secondary" id="btn-reject-p2p">拒绝</button>
+            <button class="btn btn-primary" id="btn-accept-p2p">确认接收</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 移动端与系统调试日志弹窗 -->
+    <div id="modal-debug-log" class="modal-overlay" style="display: none;">
+      <div class="modal-card debug-log-card">
+        <div class="modal-header">
+          <h3>📋 系统调试日志</h3>
+          <button class="btn-close" id="btn-close-debug-log">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="debug-log-toolbar">
+            <button class="btn btn-outline btn-xs" id="btn-copy-debug-logs">复制全部日志</button>
+            <button class="btn btn-ghost btn-xs" id="btn-clear-debug-logs">清空</button>
+            <span class="debug-log-count" id="debug-log-count">共 0 条</span>
+          </div>
+          <div id="debug-log-container" class="debug-log-container"></div>
         </div>
       </div>
     </div>

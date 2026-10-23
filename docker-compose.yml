@@ -1,19 +1,31 @@
 services:
   wecopy:
     # 如使用本地构建，请保留 build 配置；若直接使用 Docker Hub 镜像，请注释 build 并启用 image
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: wecopy:latest
+    #build:
+    #  context: .
+    #  dockerfile: Dockerfile
+    image: bajax/wecopy:latest
     container_name: wecopy
     restart: unless-stopped
-    ports:
-      - "3000:3000"   # HTTP 访问端口
-      - "3443:3443"   # HTTPS 移动端生物识别/指纹锁端口
+    #ports:
+    #  - "3000:3000"   # HTTP 访问端口
+    #  - "3443:3443"   # HTTPS 移动端生物识别/指纹锁端口
     environment:
       - PORT=3000
       - HTTPS_PORT=3443
       - NODE_ENV=production
+      # --- 阿里云 OSS 前端直传 (可选)：以下 4 项齐全即自动启用 ---
+      # - OSS_REGION=oss-cn-hangzhou
+      # - OSS_BUCKET=your-bucket
+      # - OSS_ACCESS_KEY_ID=LTAI5txxxxxxxxxx
+      # - OSS_ACCESS_KEY_SECRET=xxxxxxxxxxxxxxxxxxxxxxxx
+      # 可选：根路径 (空=Bucket 根目录)、自定义域名、签名有效期
+      # - OSS_ROOT_DIR=netcopy
+      # - OSS_CUSTOM_DOMAIN=https://oss.example.com
+      # - OSS_EXPIRES_SECONDS=1800
+    networks:
+      jiamanetwork:
+        ipv4_address: 172.18.0.11  # 固定IP配置
     volumes:
       # 持久化数据目录：映射宿主机 ./data，容器销毁或更新镜像数据永不丢失
       # 包含 SQLite 数据库 (wecopy.db) 与上传文件 (uploads/)
@@ -24,3 +36,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+networks:
+  jiamanetwork:
+    external: true

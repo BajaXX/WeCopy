@@ -6,6 +6,30 @@
 (function () {
   'use strict';
 
+  function detectDeviceName() {
+    const ua = navigator.userAgent;
+    if (/iPhone/i.test(ua)) return 'iPhone 手机';
+    if (/iPad/i.test(ua)) return 'iPad 平板';
+    if (/Android/i.test(ua)) return 'Android 手机';
+    if (/Macintosh/i.test(ua)) return 'Mac 电脑';
+    if (/Windows/i.test(ua)) return 'Windows 电脑';
+    if (/Linux/i.test(ua)) return 'Linux 终端';
+    return '移动终端';
+  }
+
+  function getOrCreateClientId() {
+    try {
+      let cid = localStorage.getItem('wecopy_client_id');
+      if (!cid) {
+        cid = `cli_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+        localStorage.setItem('wecopy_client_id', cid);
+      }
+      return cid;
+    } catch {
+      return `cli_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    }
+  }
+
   // 全局状态
   const state = {
     roomCode: null,
@@ -14,13 +38,23 @@
     searchQuery: '',
     ws: null,
     wsReconnectTimer: null,
+    wsHeartbeatTimer: null,
     serverInfo: null,
     editingItemId: null,
     security: {
       enabled: false,
       credentials: []
     },
-    pendingCodeForAuth: null
+    pendingCodeForAuth: null,
+
+    // P2P 实时直传与多端状态
+    clientId: getOrCreateClientId(),
+    deviceName: detectDeviceName(),
+    onlineCount: 1,
+    onlineClients: [],
+    transferMode: 'async', // 'async' (异步传输：先上传，其他端再下载) 或 'p2p' (实时直传)
+    activeP2P: null,       // 发送中/接收中的 P2P 会话
+    pendingIncomingP2P: null // 等待用户确认接收的 P2P 会话
   };
 
   // DOM 元素缓存
@@ -31,7 +65,7 @@
     btnBackHome: document.getElementById('btn-back-home'),
     btnBackHomeTitle: document.getElementById('btn-back-home-title'),
     
-    // 口令卡片
+    // 口令卡片与安全解锁卡片
     passcodeForm: document.getElementById('passcode-form'),
     passcodeInput: document.getElementById('passcode-input'),
     btnEnterRoom: document.getElementById('btn-enter-room'),
@@ -40,10 +74,19 @@
     recentCodesList: document.getElementById('recent-codes-list'),
     serverLanHint: document.getElementById('server-lan-hint'),
 
+    // 密码解锁卡片
+    passwordAuthCard: document.getElementById('password-auth-card'),
+    passwordAuthForm: document.getElementById('password-auth-form'),
+    passwordAuthInput: document.getElementById('password-auth-input'),
+    btnVerifyPassword: document.getElementById('btn-verify-password'),
+    btnSwitchToBio: document.getElementById('btn-switch-to-bio'),
+    btnCancelPwdAuth: document.getElementById('btn-cancel-pwd-auth'),
+
     // 生物识别解锁卡片
     biometricAuthCard: document.getElementById('biometric-auth-card'),
     bioTipText: document.getElementById('bio-tip-text'),
     btnTriggerBio: document.getElementById('btn-trigger-bio'),
+    btnSwitchToPassword: document.getElementById('btn-switch-to-password'),
     btnCancelBio: document.getElementById('btn-cancel-bio'),
 
     // 顶部导航
@@ -55,6 +98,7 @@
     statusIndicator: document.getElementById('status-indicator'),
     statusText: document.getElementById('status-text'),
     btnShowQr: document.getElementById('btn-show-qr'),
+    btnOpenDebugLog: document.getElementById('btn-open-debug-log'),
     btnSwitchRoom: document.getElementById('btn-switch-room'),
 
     // 发送区
@@ -67,6 +111,15 @@
     btnClearText: document.getElementById('btn-clear-text'),
     btnSendText: document.getElementById('btn-send-text'),
 
+    // 上传与模式切换
+    labelModeAsync: document.getElementById('label-mode-async'),
+    labelModeP2p: document.getElementById('label-mode-p2p'),
+    p2pOnlineStatusBar: document.getElementById('p2p-online-status-bar'),
+    p2pStatusDot: document.getElementById('p2p-status-dot'),
+    p2pStatusText: document.getElementById('p2p-status-text'),
+    dropzoneTitle: document.getElementById('dropzone-title'),
+    dropzoneTip: document.getElementById('dropzone-tip'),
+
     // 上传与拖拽
     dropzone: document.getElementById('dropzone'),
     fileInput: document.getElementById('file-input'),
@@ -76,6 +129,15 @@
     uploadFilename: document.getElementById('upload-filename'),
     uploadPercent: document.getElementById('upload-percent'),
     progressBarFill: document.getElementById('progress-bar-fill'),
+
+    // P2P 直传进度面板
+    p2pTransferPanel: document.getElementById('p2p-transfer-panel'),
+    p2pPanelFilename: document.getElementById('p2p-panel-filename'),
+    p2pPanelChannel: document.getElementById('p2p-panel-channel'),
+    btnCancelP2p: document.getElementById('btn-cancel-p2p'),
+    p2pProgressFill: document.getElementById('p2p-progress-fill'),
+    p2pPanelStats: document.getElementById('p2p-panel-stats'),
+    p2pPanelPercent: document.getElementById('p2p-panel-percent'),
 
     // 工具栏
     filterTabs: document.getElementById('filter-tabs'),
@@ -98,32 +160,140 @@
     qrUrlText: document.getElementById('qr-url-text'),
     btnCopyUrl: document.getElementById('btn-copy-url'),
 
-    modalEdit: document.getElementById('modal-edit'),
+    modalEdit: document.getElementById('modal-edit-text') || document.getElementById('modal-edit'),
     btnCloseEdit: document.getElementById('btn-close-edit'),
-    editTextarea: document.getElementById('edit-textarea'),
+    editTextarea: document.getElementById('edit-text-input') || document.getElementById('edit-textarea'),
     btnCancelEdit: document.getElementById('btn-cancel-edit'),
     btnSaveEdit: document.getElementById('btn-save-edit'),
 
-    modalLightbox: document.getElementById('modal-lightbox'),
-    btnCloseLightbox: document.getElementById('btn-close-lightbox'),
-    lightboxImg: document.getElementById('lightbox-img'),
+    modalLightbox: document.getElementById('lightbox') || document.getElementById('modal-lightbox'),
+    btnCloseLightbox: document.getElementById('lightbox-close') || document.getElementById('btn-close-lightbox'),
+    lightboxImg: document.getElementById('lightbox-image') || document.getElementById('lightbox-img'),
     lightboxFilename: document.getElementById('lightbox-filename'),
     lightboxDownload: document.getElementById('lightbox-download'),
 
-    // 设备密码器安全弹窗
+    // P2P 接收确认弹窗
+    modalP2pIncoming: document.getElementById('modal-p2p-incoming'),
+    p2pIncomingFilename: document.getElementById('p2p-incoming-filename'),
+    p2pIncomingMeta: document.getElementById('p2p-incoming-meta'),
+    btnRejectP2p: document.getElementById('btn-reject-p2p'),
+    btnAcceptP2p: document.getElementById('btn-accept-p2p'),
+
+    // 调试日志弹窗
+    modalDebugLog: document.getElementById('modal-debug-log'),
+    btnCloseDebugLog: document.getElementById('btn-close-debug-log'),
+    linkLandingDebugLog: document.getElementById('link-landing-debug-log'),
+    btnCopyDebugLogs: document.getElementById('btn-copy-debug-logs'),
+    btnClearDebugLogs: document.getElementById('btn-clear-debug-logs'),
+    debugLogContainer: document.getElementById('debug-log-container'),
+    debugLogCount: document.getElementById('debug-log-count'),
+
+    // 空间密码与设备锁安全弹窗
     modalSecurity: document.getElementById('modal-security'),
     btnCloseSecurity: document.getElementById('btn-close-security'),
     secViewDisabled: document.getElementById('sec-view-disabled'),
     secViewEnabled: document.getElementById('sec-view-enabled'),
-    btnEnableSecurity: document.getElementById('btn-enable-security'),
-    btnDisableSecurity: document.getElementById('btn-disable-security'),
-    btnAddDevice: document.getElementById('btn-add-device'),
+    formSetupSecurity: document.getElementById('form-setup-security'),
+    secPasswordInput: document.getElementById('sec-password-input'),
+    secPasswordConfirm: document.getElementById('sec-password-confirm'),
+    secBindBioCheckbox: document.getElementById('sec-bind-bio-checkbox'),
+    secBioCheckboxRow: document.getElementById('sec-bio-checkbox-row'),
+    btnSubmitEnableSecurity: document.getElementById('btn-submit-enable-security'),
+    secCurrentDevicePanel: document.getElementById('sec-current-device-panel'),
     secDeviceItems: document.getElementById('sec-device-items'),
+    btnOpenChangePwd: document.getElementById('btn-open-change-pwd'),
+    secViewChangePwd: document.getElementById('sec-view-change-pwd'),
+    formChangePassword: document.getElementById('form-change-password'),
+    pwdOldInput: document.getElementById('pwd-old-input'),
+    pwdNewInput: document.getElementById('pwd-new-input'),
+    btnCancelChangePwd: document.getElementById('btn-cancel-change-pwd'),
+    btnDisableSecurity: document.getElementById('btn-disable-security'),
     secHttpsWarning: document.getElementById('sec-https-warning'),
     linkSwitchHttps: document.getElementById('link-switch-https'),
 
     toast: document.getElementById('toast')
   };
+
+  /* ==================== 移动端友好调试日志采集器 ==================== */
+
+  const debugLogger = {
+    logs: [],
+    maxLogs: 120,
+    init() {
+      const origLog = console.log;
+      const origWarn = console.warn;
+      const origError = console.error;
+
+      console.log = (...args) => {
+        debugLogger.add('info', args);
+        origLog.apply(console, args);
+      };
+      console.warn = (...args) => {
+        debugLogger.add('warn', args);
+        origWarn.apply(console, args);
+      };
+      console.error = (...args) => {
+        debugLogger.add('error', args);
+        origError.apply(console, args);
+      };
+
+      window.addEventListener('error', (e) => {
+        debugLogger.add('error', [`[JS Exception] ${e.message} at ${e.filename || 'app.js'}:${e.lineno || 0}`]);
+      });
+      window.addEventListener('unhandledrejection', (e) => {
+        debugLogger.add('error', [`[Promise Error] ${e.reason?.message || e.reason}`]);
+      });
+    },
+    add(level, args) {
+      const time = new Date().toTimeString().split(' ')[0];
+      const text = args.map((a) => {
+        if (typeof a === 'object') {
+          try { return JSON.stringify(a); } catch { return String(a); }
+        }
+        return String(a);
+      }).join(' ');
+
+      debugLogger.logs.push({ time, level, text });
+      if (debugLogger.logs.length > debugLogger.maxLogs) {
+        debugLogger.logs.shift();
+      }
+      debugLogger.render();
+    },
+    render() {
+      if (!dom.debugLogContainer) return;
+      if (dom.modalDebugLog && dom.modalDebugLog.style.display !== 'none') {
+        dom.debugLogContainer.innerHTML = debugLogger.logs.map((l) =>
+          `<div class="debug-log-line log-${l.level}">[${l.time}] ${escapeHtml(l.text)}</div>`
+        ).join('') || '<div style="color:#64748b;">暂无日志</div>';
+        dom.debugLogContainer.scrollTop = dom.debugLogContainer.scrollHeight;
+      }
+      if (dom.debugLogCount) {
+        dom.debugLogCount.textContent = `共 ${debugLogger.logs.length} 条`;
+      }
+    },
+    open() {
+      if (dom.modalDebugLog) {
+        dom.modalDebugLog.style.display = 'flex';
+        debugLogger.render();
+      }
+    },
+    close() {
+      if (dom.modalDebugLog) {
+        dom.modalDebugLog.style.display = 'none';
+      }
+    },
+    clear() {
+      debugLogger.logs = [];
+      debugLogger.render();
+      showToast('调试日志已清空');
+    },
+    copy() {
+      const allText = debugLogger.logs.map((l) => `[${l.time}] [${l.level.toUpperCase()}] ${l.text}`).join('\n');
+      copyToClipboard(allText, '全部系统日志已复制！');
+    }
+  };
+
+  debugLogger.init();
 
   /* ==================== 辅助方法 ==================== */
 
@@ -211,16 +381,6 @@
     return code;
   }
 
-  function detectDeviceName() {
-    const ua = navigator.userAgent;
-    if (/iPhone/i.test(ua)) return 'iPhone (Face ID / 密码器)';
-    if (/iPad/i.test(ua)) return 'iPad (Touch ID / Face ID)';
-    if (/Android/i.test(ua)) return 'Android 手机 (系统生物密码器)';
-    if (/Macintosh/i.test(ua)) return 'Mac (Touch ID 密码器)';
-    if (/Windows/i.test(ua)) return 'Windows PC (Windows Hello)';
-    return '当前设备密码器';
-  }
-
   /* ==================== WebAuthn 编码辅助转换 ==================== */
 
   function bufferToBase64Url(buffer) {
@@ -248,26 +408,96 @@
     return bytes.buffer;
   }
 
-  /* ==================== 本地口令与 Token 缓存 ==================== */
+  /* ==================== 本地口令、30天免密通行证与设备凭据缓存 ==================== */
 
-  function getRoomToken(code) {
+  const AUTH_STORAGE_KEY_PREFIX = 'wecopy_auth_';
+  const ACTIVE_ROOM_KEY = 'wecopy_active_room';
+  const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+  function getRoomAuth(code) {
+    if (!code) return null;
+    const cleanCode = code.toUpperCase();
     try {
-      return sessionStorage.getItem(`netcopy_token_${code}`) || null;
+      const raw = localStorage.getItem(`${AUTH_STORAGE_KEY_PREFIX}${cleanCode}`);
+      if (!raw) {
+        // 兼容旧版 sessionStorage 凭据
+        const oldToken = sessionStorage.getItem(`wecopy_token_${cleanCode}`) || sessionStorage.getItem(`netcopy_token_${cleanCode}`);
+        if (oldToken) {
+          saveRoomAuth(cleanCode, oldToken);
+          return { token: oldToken, loginAt: Date.now() };
+        }
+        return null;
+      }
+      const auth = JSON.parse(raw);
+      // 检查登录时长是否已超过 30 天
+      if (!auth.token || !auth.loginAt || (Date.now() - auth.loginAt > THIRTY_DAYS_MS)) {
+        clearRoomAuth(cleanCode);
+        return null;
+      }
+      return auth;
     } catch {
       return null;
     }
   }
 
-  function setRoomToken(code, token) {
+  function getRoomToken(code) {
+    const auth = getRoomAuth(code);
+    return auth ? auth.token : null;
+  }
+
+  function saveRoomAuth(code, token) {
+    if (!code || !token) return;
+    const cleanCode = code.toUpperCase();
     try {
-      sessionStorage.setItem(`netcopy_token_${code}`, token);
+      localStorage.setItem(`${AUTH_STORAGE_KEY_PREFIX}${cleanCode}`, JSON.stringify({
+        token,
+        loginAt: Date.now()
+      }));
+      localStorage.setItem(ACTIVE_ROOM_KEY, cleanCode);
+      sessionStorage.setItem(`wecopy_token_${cleanCode}`, token);
+    } catch (e) {}
+  }
+
+  function setRoomToken(code, token) {
+    saveRoomAuth(code, token);
+  }
+
+  function clearRoomAuth(code) {
+    if (!code) return;
+    const cleanCode = code.toUpperCase();
+    try {
+      localStorage.removeItem(`${AUTH_STORAGE_KEY_PREFIX}${cleanCode}`);
+      sessionStorage.removeItem(`wecopy_token_${cleanCode}`);
+      sessionStorage.removeItem(`netcopy_token_${cleanCode}`);
+      localStorage.removeItem(`wecopy_token_${cleanCode}`);
+      localStorage.removeItem(`netcopy_token_${cleanCode}`);
+      if (localStorage.getItem(ACTIVE_ROOM_KEY) === cleanCode) {
+        localStorage.removeItem(ACTIVE_ROOM_KEY);
+      }
     } catch (e) {}
   }
 
   function clearRoomToken(code) {
+    clearRoomAuth(code);
+  }
+
+  function getLocalCredId(code) {
     try {
-      sessionStorage.removeItem(`netcopy_token_${code}`);
-      localStorage.removeItem(`netcopy_token_${code}`);
+      return localStorage.getItem(`wecopy_cred_${code}`) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function setLocalCredId(code, credId) {
+    try {
+      localStorage.setItem(`wecopy_cred_${code}`, credId);
+    } catch (e) {}
+  }
+
+  function clearLocalCredId(code) {
+    try {
+      localStorage.removeItem(`wecopy_cred_${code}`);
     } catch (e) {}
   }
 
@@ -320,7 +550,7 @@
     return fetch(url, options);
   }
 
-  /* ==================== 口令门禁与设备密码器生物识别校验 ==================== */
+  /* ==================== 口令门禁、空间密码与设备生物锁校验 ==================== */
 
   /**
    * 用户尝试进入房间的核心调度方法
@@ -335,22 +565,56 @@
 
     state.pendingCodeForAuth = cleanCode;
 
-    // 1. 查询该口令是否开启了设备加密锁
+    // 1. 查询该口令是否开启了安全保护
     try {
       const secRes = await fetch(`/api/rooms/${cleanCode}/security`);
       const secJson = await secRes.json();
 
       if (secJson.success && secJson.enabled) {
-        // 该口令开启了设备密码器保护
         state.security = {
           enabled: true,
+          hasPassword: !!secJson.hasPassword,
           credentials: secJson.credentials || []
         };
 
-        // 只要开启了密码器保护，重新进入时必须弹出设备密码器校验
-        clearRoomToken(cleanCode);
-        showBiometricUnlockCard(cleanCode);
-        await triggerBiometricUnlock(cleanCode);
+        // 核心改造：检查本地是否存在 30 天免密登录期内的通行证
+        const existingToken = getRoomToken(cleanCode);
+        if (existingToken) {
+          try {
+            // 用已有通行证向后端发起一次读取探测
+            const testRes = await fetch(`/api/rooms/${cleanCode}/items`, {
+              headers: { 'X-Room-Token': existingToken }
+            });
+            if (testRes.ok) {
+              // 通行证依然被信任，直接免密进入空间！无需每次刷新都跳登录页
+              hideAuthCards();
+              await enterRoom(cleanCode);
+              return;
+            } else if (testRes.status === 401 || testRes.status === 403) {
+              // 服务端提示通行证失效（密码已被更改或超出30天），清除本地旧凭证
+              clearRoomAuth(cleanCode);
+            }
+          } catch (e) {
+            // 离线或弱网异常时直接进入
+            hideAuthCards();
+            await enterRoom(cleanCode);
+            return;
+          }
+        }
+
+        // 无有效本地登录态，进入验证流程
+        // 检查本设备此前是否绑定过生物凭据
+        const localCredId = getLocalCredId(cleanCode);
+        const hasMatchedLocalCred = localCredId && state.security.credentials.some((c) => c.id === localCredId);
+
+        if (window.PublicKeyCredential && hasMatchedLocalCred) {
+          // 当前设备已绑定过硬件锁，优先调起指纹/Face ID
+          showBiometricUnlockCard(cleanCode);
+          await triggerBiometricUnlock(cleanCode);
+        } else {
+          // 当前设备为新设备（或未绑定过本设备硬件），弹出空间密码解锁
+          showPasswordUnlockCard(cleanCode);
+        }
         return;
       }
     } catch (e) {
@@ -362,23 +626,120 @@
   }
 
   /**
+   * 展示空间密码验证解锁卡片 (跨设备访问时使用)
+   */
+  function showPasswordUnlockCard(code) {
+    dom.passcodeForm.style.display = 'none';
+    dom.recentCodesBox.style.display = 'none';
+    dom.biometricAuthCard.style.display = 'none';
+    dom.passwordAuthCard.style.display = 'block';
+    dom.passwordAuthInput.value = '';
+
+    // 若空间有绑定的设备凭证，且浏览器支持，显示切换回指纹验证的按钮
+    if (window.PublicKeyCredential && state.security.credentials && state.security.credentials.length > 0) {
+      dom.btnSwitchToBio.style.display = 'block';
+    } else {
+      dom.btnSwitchToBio.style.display = 'none';
+    }
+
+    setTimeout(() => {
+      dom.passwordAuthInput.focus();
+    }, 80);
+  }
+
+  /**
    * 展示生物识别解锁卡片
    */
   function showBiometricUnlockCard(code) {
     dom.passcodeForm.style.display = 'none';
     dom.recentCodesBox.style.display = 'none';
+    dom.passwordAuthCard.style.display = 'none';
     dom.biometricAuthCard.style.display = 'block';
     dom.bioTipText.textContent = `口令 [${code}] 已被保护，正在唤起系统的指纹 / 面容 / 锁屏密码器验证...`;
   }
 
   /**
-   * 隐藏生物识别解锁卡片，返回口令输入
+   * 隐藏所有解锁卡片，返回普通口令输入
    */
-  function hideBiometricUnlockCard() {
+  function hideAuthCards() {
     dom.biometricAuthCard.style.display = 'none';
+    dom.passwordAuthCard.style.display = 'none';
     dom.passcodeForm.style.display = 'block';
     dom.recentCodesBox.style.display = 'block';
     dom.passcodeInput.focus();
+  }
+
+  /**
+   * 提交空间密码解锁 (跨设备进入)
+   */
+  async function submitPasswordUnlock(e) {
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+    }
+
+    const code = state.pendingCodeForAuth;
+    if (!code) {
+      showToast('口令丢失，请重新输入口令');
+      hideAuthCards();
+      return;
+    }
+
+    const password = (typeof e === 'string' ? e : (dom.passwordAuthInput?.value || '')).trim();
+
+    if (!password) {
+      showToast('请输入空间访问密码');
+      if (dom.passwordAuthInput) dom.passwordAuthInput.focus();
+      return;
+    }
+
+    if (dom.btnVerifyPassword) dom.btnVerifyPassword.disabled = true;
+    try {
+      const res = await fetch(`/api/rooms/${code}/security/verify-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password })
+      });
+
+      const text = await res.text();
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch (parseErr) {
+        if (res.status === 404) {
+          showToast('⚠️ 服务返回 404：检测到当前后台 Node 进程未重启，请重启服务！', 6000);
+          console.error('后台服务返回 404 HTML，表明当前运行的 node server.js 是旧进程，请重启 node 服务以加载新增的 /api/rooms/:code/security/verify-password 接口');
+          return;
+        }
+        throw new Error(`服务器响应格式异常 (${res.status}): ${text.slice(0, 100)}`);
+      }
+
+      if (json && json.success && json.token) {
+        setRoomToken(code, json.token);
+        showToast('🎉 密码验证通过！');
+        if (dom.passwordAuthInput) dom.passwordAuthInput.value = '';
+        hideAuthCards();
+        await enterRoom(code);
+
+        // 如果本设备尚未绑定生物识别，友好引导
+        const localCred = getLocalCredId(code);
+        if (window.PublicKeyCredential && (!localCred || !state.security.credentials.some(c => c.id === localCred))) {
+          setTimeout(() => {
+            showToast('💡 提示：点击顶部【设备锁】可为当前设备绑定指纹/Face ID，下次免输密码', 4500);
+          }, 1200);
+        }
+      } else {
+        showToast((json && json.message) || '密码错误，请重新输入');
+        if (dom.passwordAuthInput) {
+          dom.passwordAuthInput.select();
+          dom.passwordAuthInput.focus();
+        }
+      }
+    } catch (err) {
+      console.error('密码验证请求异常:', err);
+      showToast(`网络请求错误: ${err.message || '请稍后重试'}`);
+    } finally {
+      if (dom.btnVerifyPassword) dom.btnVerifyPassword.disabled = false;
+    }
   }
 
   /**
@@ -387,7 +748,8 @@
   async function triggerBiometricUnlock(code) {
     // 检查环境是否支持 WebAuthn
     if (!window.PublicKeyCredential || !navigator.credentials) {
-      showToast('当前浏览器环境不支持设备密码器 (WebAuthn)');
+      showToast('当前浏览器环境不支持设备密码器，已切换至密码解锁');
+      showPasswordUnlockCard(code);
       return;
     }
 
@@ -411,7 +773,7 @@
         publicKey: {
           challenge: base64UrlToBuffer(chalJson.challenge),
           timeout: 60000,
-          userVerification: 'required', // 强制调起设备本地生物/硬件锁
+          userVerification: 'required',
           rpId: window.location.hostname
         }
       };
@@ -444,23 +806,24 @@
 
       const verifyJson = await verifyRes.json();
       if (verifyJson.success && verifyJson.token) {
-        // 验证通过！保存 Token 并进入房间
+        // 验证通过！保存 Token 与本地凭据索引并进入房间
         setRoomToken(code, verifyJson.token);
+        setLocalCredId(code, assertion.id);
         showToast('🎉 设备指纹验证通过！');
-        hideBiometricUnlockCard();
+        hideAuthCards();
         enterRoom(code);
       } else {
         showToast(verifyJson.message || '设备密码器验证未通过');
-        dom.bioTipText.textContent = verifyJson.message || '验证失败，请点击下方按钮重新尝试';
+        dom.bioTipText.textContent = verifyJson.message || '验证失败，可切换为密码解锁';
       }
     } catch (err) {
       console.warn('设备生物验证异常:', err);
       if (err.name === 'NotAllowedError') {
-        showToast('已取消设备验证');
-        dom.bioTipText.textContent = '您取消了设备验证，请点击下方按钮再次唤起解锁';
+        showToast('已取消设备验证，可输入密码解锁');
+        dom.bioTipText.textContent = '您取消了设备验证，可点击下方使用密码解锁';
       } else {
-        showToast(err.message || '设备密码器调起失败');
-        dom.bioTipText.textContent = err.message || '调起失败，请重试';
+        showToast(err.message || '设备密码器验证失败');
+        dom.bioTipText.textContent = err.message || '验证未通过，请使用密码解锁';
       }
     }
   }
@@ -471,6 +834,9 @@
     state.roomCode = code;
     state.pendingCodeForAuth = null;
     saveRecentCode(code);
+    try {
+      localStorage.setItem(ACTIVE_ROOM_KEY, code);
+    } catch (e) {}
 
     // 更新 URL 查询参数 (不刷新页面)
     const newUrl = `${window.location.pathname}?code=${code}`;
@@ -494,13 +860,20 @@
 
   function exitRoom() {
     if (state.ws) {
-      state.ws.close();
+      try {
+        state.ws.send(JSON.stringify({ type: 'client_leave', clientId: state.clientId }));
+      } catch (e) {}
+      try {
+        state.ws.close(1000, 'User exit room');
+      } catch (e) {}
       state.ws = null;
     }
     clearTimeout(state.wsReconnectTimer);
+    clearInterval(state.wsHeartbeatTimer);
 
+    // 用户主动点击“切换口令”/“返回首页”：清空本地登录态
     if (state.roomCode) {
-      clearRoomToken(state.roomCode);
+      clearRoomAuth(state.roomCode);
     }
 
     state.roomCode = null;
@@ -511,9 +884,8 @@
     window.history.replaceState({}, '', window.location.pathname);
 
     dom.workspaceView.style.display = 'none';
-    dom.passcodeView.style.display = 'flex';
-    dom.passcodeForm.style.display = 'block';
-    dom.biometricAuthCard.style.display = 'none';
+    dom.passcodeView.style.display = 'block';
+    hideAuthCards();
     dom.passcodeInput.value = '';
     dom.passcodeInput.focus();
     renderRecentCodes();
@@ -529,6 +901,7 @@
       if (data.success) {
         state.security = {
           enabled: !!data.enabled,
+          hasPassword: !!data.hasPassword,
           credentials: data.credentials || []
         };
         updateSecurityBadgeUI();
@@ -550,28 +923,63 @@
     }
   }
 
-  function openSecurityModal() {
-    if (!state.roomCode) return;
-    
-    // 渲染模态框内容
+  function renderSecurityModalContent() {
     if (state.security.enabled) {
       dom.secViewDisabled.style.display = 'none';
+      dom.secViewChangePwd.style.display = 'none';
       dom.secViewEnabled.style.display = 'flex';
-      
-      // 渲染设备列表
-      if (state.security.credentials && state.security.credentials.length > 0) {
-        dom.secDeviceItems.innerHTML = state.security.credentials.map((c) => `
-          <div class="sec-device-item">
-            <span class="dev-name">🔑 ${escapeHtml(c.deviceName || '已信任设备')}</span>
-            <span class="dev-date">${formatTime(c.createdAt)}</span>
+
+      // 渲染当前设备绑定状态与绑定入口 (支持一个口令，多个设备锁)
+      const localCredId = getLocalCredId(state.roomCode);
+      const isCurDevBound = localCredId && state.security.credentials.some((c) => c.id === localCredId);
+
+      if (isCurDevBound) {
+        dom.secCurrentDevicePanel.innerHTML = `
+          <div class="sec-cur-dev-bound">
+            <span>✅ 当前设备已绑定指纹 / Face ID 快捷解锁</span>
           </div>
-        `).join('');
+        `;
       } else {
-        dom.secDeviceItems.innerHTML = '<div class="sec-device-item">当前已有设备密码器绑定</div>';
+        dom.secCurrentDevicePanel.innerHTML = `
+          <div class="sec-cur-dev-unbound">
+            <div class="sec-cur-dev-unbound-tip">📱 当前设备尚未绑定快捷解锁，绑定后下次进入可直接轻触指纹秒解：</div>
+            <button type="button" class="btn btn-primary btn-sm btn-block" id="btn-bind-current-device">
+              <span>👆 为当前设备开启指纹 / Face ID (推荐)</span>
+            </button>
+          </div>
+        `;
+        const btnBind = document.getElementById('btn-bind-current-device');
+        if (btnBind) {
+          btnBind.addEventListener('click', registerCurrentDeviceBio);
+        }
+      }
+
+      // 渲染设备凭证列表
+      if (state.security.credentials && state.security.credentials.length > 0) {
+        dom.secDeviceItems.innerHTML = state.security.credentials.map((c) => {
+          const isThis = c.id === localCredId;
+          return `
+            <div class="sec-device-item">
+              <span class="dev-name">🔑 ${escapeHtml(c.deviceName || '已信任设备')} ${isThis ? '<span style="color:#16a34a;font-size:0.75rem;margin-left:4px;">(本设备)</span>' : ''}</span>
+              <span class="dev-date">${formatTime(c.createdAt)}</span>
+            </div>
+          `;
+        }).join('');
+      } else {
+        dom.secDeviceItems.innerHTML = '<div class="sec-device-item" style="color:#64748b;">尚未绑定硬件生物设备，仅通过空间密码保护</div>';
       }
     } else {
       dom.secViewDisabled.style.display = 'flex';
       dom.secViewEnabled.style.display = 'none';
+      dom.secViewChangePwd.style.display = 'none';
+      dom.secPasswordInput.value = '';
+      dom.secPasswordConfirm.value = '';
+
+      if (!window.PublicKeyCredential) {
+        dom.secBioCheckboxRow.style.display = 'none';
+      } else {
+        dom.secBioCheckboxRow.style.display = 'flex';
+      }
     }
 
     // 检查是否非 HTTPS 且非 localhost (局域网移动端提示)
@@ -581,7 +989,11 @@
     } else {
       dom.secHttpsWarning.style.display = 'none';
     }
+  }
 
+  function openSecurityModal() {
+    if (!state.roomCode) return;
+    renderSecurityModalContent();
     dom.modalSecurity.style.display = 'flex';
   }
 
@@ -590,17 +1002,117 @@
   }
 
   /**
-   * 为当前口令开启设备密码器保护 / 添加当前设备信任
+   * 首次开启保护：设置跨设备空间密码，可选附带本设备生物识别锁
    */
-  async function enableDeviceSecurity() {
+  async function handleSetupSecurity(e) {
+    e.preventDefault();
     if (!state.roomCode) return;
 
-    if (!window.PublicKeyCredential || !navigator.credentials) {
-      showToast('当前环境不支持设备密码器 (需支持 WebAuthn)');
+    const pwd = dom.secPasswordInput.value.trim();
+    const pwdConfirm = dom.secPasswordConfirm.value.trim();
+
+    if (!pwd || pwd.length < 4) {
+      showToast('访问密码长度不能少于 4 位');
+      dom.secPasswordInput.focus();
+      return;
+    }
+    if (pwd !== pwdConfirm) {
+      showToast('两次输入的密码不一致，请重新核对');
+      dom.secPasswordConfirm.focus();
       return;
     }
 
-    showToast('正在调起设备密码器，请轻按指纹...');
+    const wantBio = dom.secBindBioCheckbox.checked && !!window.PublicKeyCredential;
+    let credentialData = null;
+
+    if (wantBio) {
+      showToast('正在调起设备指纹/Face ID...');
+      try {
+        const chalRes = await fetch(`/api/rooms/${state.roomCode}/security/challenge`);
+        const chalJson = await chalRes.json();
+        if (chalJson.success) {
+          const deviceName = detectDeviceName();
+          const userId = new TextEncoder().encode(`wecopy-${state.roomCode}`);
+
+          const createOptions = {
+            publicKey: {
+              challenge: base64UrlToBuffer(chalJson.challenge),
+              rp: { name: '微传 (WeCopy)', id: window.location.hostname },
+              user: {
+                id: userId,
+                name: `room-${state.roomCode.toLowerCase()}`,
+                displayName: `WeCopy 空间 ${state.roomCode}`
+              },
+              pubKeyCredParams: [
+                { alg: -7, type: 'public-key' },
+                { alg: -257, type: 'public-key' }
+              ],
+              authenticatorSelection: {
+                authenticatorAttachment: 'platform',
+                userVerification: 'required'
+              },
+              timeout: 60000,
+              attestation: 'none'
+            }
+          };
+
+          const credential = await navigator.credentials.create(createOptions);
+          if (credential) {
+            credentialData = {
+              id: credential.id,
+              rawId: bufferToBase64Url(credential.rawId),
+              type: credential.type,
+              deviceName
+            };
+            setLocalCredId(state.roomCode, credential.id);
+          }
+        }
+      } catch (bioErr) {
+        console.warn('开启时生物识别取消或失败:', bioErr);
+        showToast('未能调起设备硬件锁，将仅使用密码开启保护');
+      }
+    }
+
+    dom.btnSubmitEnableSecurity.disabled = true;
+    try {
+      const enableRes = await fetch(`/api/rooms/${state.roomCode}/security/enable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: pwd,
+          credential: credentialData
+        })
+      });
+
+      const enableJson = await enableRes.json();
+      if (enableJson.success) {
+        setRoomToken(state.roomCode, enableJson.token);
+        state.security = enableJson.security;
+        updateSecurityBadgeUI();
+        closeSecurityModal();
+        showToast('🔒 空间保护已成功开启！跨设备凭密码进入');
+      } else {
+        showToast(enableJson.message || '开启保护失败');
+      }
+    } catch (err) {
+      showToast('网络请求错误，开启保护失败');
+    } finally {
+      dom.btnSubmitEnableSecurity.disabled = false;
+    }
+  }
+
+  /**
+   * 为已解锁的空间追加注册当前新设备的 WebAuthn 凭据 (多设备锁)
+   */
+  async function registerCurrentDeviceBio() {
+    if (!state.roomCode) return;
+
+    if (!window.PublicKeyCredential || !navigator.credentials) {
+      showToast('当前浏览器环境不支持设备密码器 (WebAuthn)');
+      return;
+    }
+
+    showToast('正在调起设备指纹器/Face ID，请轻触...');
 
     try {
       // 1. 获取 Challenge
@@ -625,11 +1137,11 @@
             displayName: `WeCopy 空间 ${state.roomCode}`
           },
           pubKeyCredParams: [
-            { alg: -7, type: 'public-key' },   // ES256
-            { alg: -257, type: 'public-key' }  // RS256
+            { alg: -7, type: 'public-key' },
+            { alg: -257, type: 'public-key' }
           ],
           authenticatorSelection: {
-            authenticatorAttachment: 'platform', // 关键：指定本机硬件密码器 (TouchID/FaceID/WindowsHello)
+            authenticatorAttachment: 'platform',
             userVerification: 'required'
           },
           timeout: 60000,
@@ -639,9 +1151,9 @@
 
       // 3. 调起系统指纹/面容注册
       const credential = await navigator.credentials.create(createOptions);
-      if (!credential) throw new Error('未创建有效凭证');
+      if (!credential) throw new Error('未创建有效凭据');
 
-      // 4. 提交给服务端保存
+      // 4. 提交给服务端保存追加
       const payload = {
         credential: {
           id: credential.id,
@@ -651,38 +1163,75 @@
         }
       };
 
-      const enableRes = await fetch(`/api/rooms/${state.roomCode}/security/enable`, {
+      const regRes = await apiRequest(`/api/rooms/${state.roomCode}/security/register-device`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
 
-      const enableJson = await enableRes.json();
-      if (enableJson.success) {
-        setRoomToken(state.roomCode, enableJson.token);
-        state.security.enabled = true;
+      const regJson = await regRes.json();
+      if (regJson.success) {
+        setLocalCredId(state.roomCode, credential.id);
+        state.security = regJson.security;
         updateSecurityBadgeUI();
-        closeSecurityModal();
-        showToast('🔒 已成功开启设备密码器保护！');
+        renderSecurityModalContent();
+        showToast('🎉 当前设备已成功绑定生物锁！下次进入可指纹秒解');
       } else {
-        showToast(enableJson.message || '开启保护失败');
+        showToast(regJson.message || '绑定失败');
       }
     } catch (err) {
-      console.warn('开启设备保护异常:', err);
+      console.warn('绑定当前设备异常:', err);
       if (err.name === 'NotAllowedError') {
-        showToast('已取消开启设备保护');
+        showToast('已取消绑定操作');
       } else {
-        showToast(err.message || '开启设备保护失败');
+        showToast(err.message || '绑定设备失败');
       }
     }
   }
 
   /**
-   * 关闭设备密码器保护
+   * 提交修改空间访问密码
+   */
+  async function handleChangePassword(e) {
+    e.preventDefault();
+    if (!state.roomCode) return;
+
+    const oldPassword = dom.pwdOldInput.value.trim();
+    const newPassword = dom.pwdNewInput.value.trim();
+
+    if (!newPassword || newPassword.length < 4) {
+      showToast('新密码长度不能少于 4 位');
+      dom.pwdNewInput.focus();
+      return;
+    }
+
+    try {
+      const res = await apiRequest(`/api/rooms/${state.roomCode}/security/change-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ oldPassword, newPassword })
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast('🎉 空间访问密码已更新！');
+        dom.pwdOldInput.value = '';
+        dom.pwdNewInput.value = '';
+        dom.secViewChangePwd.style.display = 'none';
+        dom.secViewEnabled.style.display = 'flex';
+      } else {
+        showToast(json.message || '修改密码失败');
+      }
+    } catch (e) {
+      showToast('网络请求错误，修改密码失败');
+    }
+  }
+
+  /**
+   * 关闭设备密码器与空间安全保护
    */
   async function disableDeviceSecurity() {
     if (!state.roomCode) return;
-    if (!confirm('确定要关闭该口令的设备密码器保护吗？关闭后任何知道口令的人都可直接进入。')) {
+    if (!confirm('确定要关闭该口令的安全保护吗？关闭后密码将被清除，任何知道 6 位口令的人都可直接进入。')) {
       return;
     }
 
@@ -695,14 +1244,15 @@
       if (json.success) {
         state.security.enabled = false;
         clearRoomToken(state.roomCode);
+        clearLocalCredId(state.roomCode);
         updateSecurityBadgeUI();
         closeSecurityModal();
-        showToast('已关闭设备密码器保护');
+        showToast('已解除该口令的安全保护');
       } else {
-        showToast(json.message || '关闭失败');
+        showToast(json.message || '解除保护失败');
       }
     } catch (e) {
-      showToast('网络请求错误，关闭失败');
+      showToast('网络请求错误，操作失败');
     }
   }
 
@@ -821,7 +1371,130 @@
     }
   }
 
-  /* ==================== 文件与图片上传 ==================== */
+  /* ==================== 文件与图片上传 (支持异步与 WebRTC P2P 实时直传) ==================== */
+
+  function saveBlobAsFile(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'download';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 2000);
+  }
+
+  function handleFilesInput(fileList) {
+    if (!fileList || fileList.length === 0) return;
+    if (!state.roomCode) return;
+
+    if (state.transferMode === 'p2p') {
+      const otherClients = state.onlineClients.filter((c) => c.clientId !== state.clientId);
+      if (otherClients.length === 0) {
+        showToast('⚠️ 当前空间暂无其他在线设备！实时直传需双方同时在线，请先使用另一设备进入同一口令，或切换为【异步传输】', 4500);
+        return;
+      }
+      p2pManager.startTransfer(fileList[0]);
+    } else if (state.serverInfo && state.serverInfo.asyncDirect) {
+      // 异步传输：部署方启用了云端直传通道时由浏览器直传，对用户完全无感
+      uploadFilesDirect(fileList);
+    } else {
+      uploadFiles(fileList);
+    }
+  }
+
+  // 通过 XHR PUT 把文件传到后端签发的预签名地址 (带真实上传进度)
+  function putFileToStorage(uploadUrl, file, contentType) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', uploadUrl, true);
+      // Content-Type 必须与后端签名时一致
+      xhr.setRequestHeader('Content-Type', contentType);
+
+      xhr.upload.onprogress = (e) => {
+        if (!e.lengthComputable) return;
+        const percent = Math.round((e.loaded / e.total) * 100);
+        dom.progressBarFill.style.width = `${percent}%`;
+        dom.uploadPercent.textContent = `${percent}%`;
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve();
+        } else {
+          reject(new Error(`存储端返回 ${xhr.status}，请部署人员检查存储桶权限与密钥配置`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('上传请求失败，请检查网络；部署人员请确认存储桶已配置跨域 (CORS)'));
+      xhr.send(file);
+    });
+  }
+
+  // 异步传输 (浏览器直传通道)：存储路径与文件名完全由后端决定，前端只负责上传
+  async function uploadFilesDirect(fileList) {
+    if (!fileList || fileList.length === 0) return;
+    if (!state.roomCode) return;
+
+    dom.uploadProgressBox.style.display = 'block';
+    let successCount = 0;
+
+    for (let idx = 0; idx < fileList.length; idx++) {
+      const file = fileList[idx];
+      const prefix = fileList.length > 1 ? `[${idx + 1}/${fileList.length}] ` : '';
+      dom.uploadFilename.textContent = `${prefix}正在上传: ${file.name}`;
+      dom.uploadPercent.textContent = '0%';
+      dom.progressBarFill.style.width = '0%';
+
+      try {
+        // 1. 向后端申请上传地址 (后端生成随机文件名与存储路径)
+        const mimeType = file.type || 'application/octet-stream';
+        const prepRes = await apiRequest(`/api/rooms/${state.roomCode}/oss/prepare-upload`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ originalName: file.name, mimeType })
+        });
+        const prep = await prepRes.json();
+        if (!prep.success || !prep.uploadUrl || !prep.ossKey) {
+          throw new Error(prep.message || '获取上传地址失败');
+        }
+
+        // 2. 上传文件
+        await putFileToStorage(prep.uploadUrl, file, prep.contentType || mimeType);
+
+        // 3. 上传成功后登记文件记录 (保留原始文件名)，由后端广播给房间内其他设备
+        const saveRes = await apiRequest(`/api/rooms/${state.roomCode}/oss-item`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            originalName: file.name,
+            ossKey: prep.ossKey,
+            size: file.size,
+            mimeType
+          })
+        });
+        const saved = await saveRes.json();
+        if (!saved.success) {
+          throw new Error(saved.message || '登记文件记录失败');
+        }
+        if (saved.item && !state.items.some((i) => i.id === saved.item.id)) {
+          state.items.unshift(saved.item);
+          renderItems();
+        }
+        successCount++;
+      } catch (err) {
+        // 详细原因写入控制台/系统日志供部署人员排查，界面只给用户简洁提示
+        console.error('文件上传失败:', err);
+        showToast(`文件「${file.name}」上传失败，请稍后重试`, 4500);
+      }
+    }
+
+    dom.uploadProgressBox.style.display = 'none';
+    dom.fileInput.value = '';
+    if (successCount > 0) {
+      showToast(`🎉 已上传 ${successCount} 个文件`);
+    }
+  }
 
   function uploadFiles(fileList) {
     if (!fileList || fileList.length === 0) return;
@@ -872,7 +1545,467 @@
     xhr.send(formData);
   }
 
-  /* ==================== WebSocket 实时同步 ==================== */
+  /* ==================== WebRTC P2P 实时直传与自动降级中继管理器 ==================== */
+
+  const RTC_CONFIG = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' }
+    ]
+  };
+  const P2P_CHUNK_SIZE = 64 * 1024; // 64KB 切片
+
+  const p2pManager = {
+    pc: null,
+    dataChannel: null,
+    fallbackTimer: null,
+    isCancelled: false,
+
+    // 发送方：发起实时直传
+    startTransfer(file) {
+      if (!file) return;
+      const fileId = `p2p_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      
+      p2pManager.isCancelled = false;
+      state.activeP2P = {
+        role: 'sender',
+        fileId,
+        file,
+        fileName: file.name,
+        fileSize: file.size,
+        fileType: file.type || 'application/octet-stream',
+        sentBytes: 0,
+        startTime: Date.now(),
+        mode: 'p2p'
+      };
+
+      // 展现 P2P 进度条面板
+      dom.p2pTransferPanel.style.display = 'block';
+      dom.p2pPanelFilename.textContent = file.name;
+      dom.p2pPanelChannel.textContent = '⏳ 等待接收方确认接收...';
+      dom.p2pProgressFill.style.width = '0%';
+      dom.p2pPanelPercent.textContent = '0%';
+      dom.p2pPanelStats.textContent = `0 B / ${formatFileSize(file.size)}`;
+
+      // 向房间在线设备广播发送请求
+      p2pManager.sendWs({
+        type: 'p2p_request',
+        fileId,
+        fileName: file.name,
+        fileSize: file.size,
+        fileType: file.type || 'application/octet-stream',
+        senderId: state.clientId,
+        senderDevice: state.deviceName
+      });
+
+      showToast(`已向房间在线设备发起直传请求: ${file.name}`);
+    },
+
+    // 发送方：处理接收方的答复
+    async handleResponse(data) {
+      if (!state.activeP2P || state.activeP2P.fileId !== data.fileId || state.activeP2P.role !== 'sender') {
+        return;
+      }
+
+      if (!data.accepted) {
+        showToast(`对方拒绝或取消了文件接收: ${data.reason || '已取消'}`);
+        p2pManager.cleanup();
+        return;
+      }
+
+      state.activeP2P.targetId = data.responderId;
+      state.activeP2P.targetDevice = data.responderDevice;
+      dom.p2pPanelChannel.textContent = `⚡ 对方已同意，正在建立 WebRTC 直连 (${data.responderDevice})...`;
+
+      // 建立 WebRTC RTCPeerConnection
+      try {
+        p2pManager.pc = new RTCPeerConnection(RTC_CONFIG);
+
+        p2pManager.pc.onicecandidate = (event) => {
+          if (event.candidate) {
+            p2pManager.sendWs({
+              type: 'p2p_signal',
+              targetId: state.activeP2P.targetId,
+              fileId: state.activeP2P.fileId,
+              signal: { type: 'candidate', data: event.candidate }
+            });
+          }
+        };
+
+        p2pManager.dataChannel = p2pManager.pc.createDataChannel('wecopy_p2p', { ordered: true });
+        p2pManager.dataChannel.binaryType = 'arraybuffer';
+
+        let channelOpened = false;
+
+        p2pManager.dataChannel.onopen = () => {
+          channelOpened = true;
+          clearTimeout(p2pManager.fallbackTimer);
+          dom.p2pPanelChannel.textContent = `⚡ WebRTC P2P 端到端直传中 (${state.activeP2P.targetDevice})`;
+          p2pManager.sendChunksViaDataChannel();
+        };
+
+        p2pManager.dataChannel.onerror = (err) => {
+          console.warn('DataChannel 出错:', err);
+        };
+
+        // 启动 5 秒降级检测：若由于 NAT 穿透受限导致 WebRTC 直连未在 5 秒内打开，自动切换为 WebSocket 流式中继
+        p2pManager.fallbackTimer = setTimeout(() => {
+          if (!channelOpened && state.activeP2P && !p2pManager.isCancelled) {
+            console.log('WebRTC 握手超时，自动降级为 WebSocket 实时中继传输');
+            state.activeP2P.mode = 'relay';
+            dom.p2pPanelChannel.textContent = `🔄 已自动切换为 WebSocket 流式中继传输 (${state.activeP2P.targetDevice})`;
+            p2pManager.sendChunksViaWebSocketRelay();
+          }
+        }, 5000);
+
+        // 创建 Offer
+        const offer = await p2pManager.pc.createOffer();
+        await p2pManager.pc.setLocalDescription(offer);
+
+        p2pManager.sendWs({
+          type: 'p2p_signal',
+          targetId: state.activeP2P.targetId,
+          fileId: state.activeP2P.fileId,
+          signal: { type: 'offer', data: offer }
+        });
+      } catch (err) {
+        console.warn('WebRTC 初始化异常，降级 WebSocket 中继:', err);
+        state.activeP2P.mode = 'relay';
+        dom.p2pPanelChannel.textContent = `🔄 切换为 WebSocket 实时流式中继传输 (${state.activeP2P.targetDevice})`;
+        p2pManager.sendChunksViaWebSocketRelay();
+      }
+    },
+
+    // 接收方：收到来自发送方的请求
+    handleIncomingRequest(data) {
+      state.pendingIncomingP2P = data;
+      dom.p2pIncomingFilename.textContent = data.fileName;
+      dom.p2pIncomingMeta.textContent = `大小: ${formatFileSize(data.fileSize)} · 发送端: ${data.senderDevice || '在线终端'}`;
+      dom.modalP2pIncoming.style.display = 'flex';
+    },
+
+    // 接收方：点击确认接收
+    acceptIncoming() {
+      if (!state.pendingIncomingP2P) return;
+      const req = state.pendingIncomingP2P;
+      dom.modalP2pIncoming.style.display = 'none';
+
+      p2pManager.isCancelled = false;
+      state.activeP2P = {
+        role: 'receiver',
+        fileId: req.fileId,
+        fileName: req.fileName,
+        fileSize: req.fileSize,
+        fileType: req.fileType,
+        senderId: req.senderId,
+        senderDevice: req.senderDevice,
+        receivedChunks: [],
+        receivedBytes: 0,
+        startTime: Date.now(),
+        mode: 'p2p'
+      };
+
+      // 展现 P2P 进度面板
+      dom.p2pTransferPanel.style.display = 'block';
+      dom.p2pPanelFilename.textContent = req.fileName;
+      dom.p2pPanelChannel.textContent = `⚡ 正在与「${req.senderDevice}」建立直连接收...`;
+      dom.p2pProgressFill.style.width = '0%';
+      dom.p2pPanelPercent.textContent = '0%';
+      dom.p2pPanelStats.textContent = `0 B / ${formatFileSize(req.fileSize)}`;
+
+      // 发送确认答复
+      p2pManager.sendWs({
+        type: 'p2p_response',
+        targetId: req.senderId,
+        fileId: req.fileId,
+        accepted: true,
+        responderId: state.clientId,
+        responderDevice: state.deviceName
+      });
+    },
+
+    // 接收方：点击拒绝
+    rejectIncoming() {
+      if (!state.pendingIncomingP2P) return;
+      const req = state.pendingIncomingP2P;
+      dom.modalP2pIncoming.style.display = 'none';
+
+      p2pManager.sendWs({
+        type: 'p2p_response',
+        targetId: req.senderId,
+        fileId: req.fileId,
+        accepted: false,
+        reason: '接收端用户取消',
+        responderId: state.clientId,
+        responderDevice: state.deviceName
+      });
+      state.pendingIncomingP2P = null;
+    },
+
+    // 处理 P2P 握手信令 (Offer / Answer / Candidate)
+    async handleSignal(data) {
+      if (!state.activeP2P || state.activeP2P.fileId !== data.fileId) return;
+
+      const { signal } = data;
+      if (!signal) return;
+
+      try {
+        if (signal.type === 'offer' && state.activeP2P.role === 'receiver') {
+          p2pManager.pc = new RTCPeerConnection(RTC_CONFIG);
+
+          p2pManager.pc.onicecandidate = (event) => {
+            if (event.candidate) {
+              p2pManager.sendWs({
+                type: 'p2p_signal',
+                targetId: state.activeP2P.senderId,
+                fileId: state.activeP2P.fileId,
+                signal: { type: 'candidate', data: event.candidate }
+              });
+            }
+          };
+
+          p2pManager.pc.ondatachannel = (event) => {
+            p2pManager.dataChannel = event.channel;
+            p2pManager.dataChannel.binaryType = 'arraybuffer';
+            dom.p2pPanelChannel.textContent = `⚡ WebRTC P2P 直传接收中 (${state.activeP2P.senderDevice})`;
+
+            p2pManager.dataChannel.onmessage = (e) => {
+              p2pManager.receiveChunk(e.data);
+            };
+          };
+
+          await p2pManager.pc.setRemoteDescription(new RTCSessionDescription(signal.data));
+          const answer = await p2pManager.pc.createAnswer();
+          await p2pManager.pc.setLocalDescription(answer);
+
+          p2pManager.sendWs({
+            type: 'p2p_signal',
+            targetId: state.activeP2P.senderId,
+            fileId: state.activeP2P.fileId,
+            signal: { type: 'answer', data: answer }
+          });
+
+        } else if (signal.type === 'answer' && state.activeP2P.role === 'sender') {
+          if (p2pManager.pc) {
+            await p2pManager.pc.setRemoteDescription(new RTCSessionDescription(signal.data));
+          }
+        } else if (signal.type === 'candidate') {
+          if (p2pManager.pc && signal.data) {
+            await p2pManager.pc.addIceCandidate(new RTCIceCandidate(signal.data));
+          }
+        }
+      } catch (sigErr) {
+        console.warn('处理信令异常:', sigErr);
+      }
+    },
+
+    // 发送方：通过 WebRTC DataChannel 流式分片发送（带背压控制）
+    async sendChunksViaDataChannel() {
+      if (!state.activeP2P || !p2pManager.dataChannel) return;
+      const { file } = state.activeP2P;
+      const totalBytes = file.size;
+      let offset = 0;
+
+      // 设置背压阈值 (256KB)
+      p2pManager.dataChannel.bufferedAmountLowThreshold = 256 * 1024;
+
+      while (offset < totalBytes && !p2pManager.isCancelled) {
+        if (p2pManager.dataChannel.readyState !== 'open') {
+          console.warn('DataChannel 意外断开，切换为 WebSocket 中继');
+          state.activeP2P.mode = 'relay';
+          p2pManager.sendChunksViaWebSocketRelay(offset);
+          return;
+        }
+
+        // 背压等待
+        if (p2pManager.dataChannel.bufferedAmount > 256 * 1024) {
+          await new Promise((resolve) => {
+            p2pManager.dataChannel.onbufferedamountlow = () => {
+              p2pManager.dataChannel.onbufferedamountlow = null;
+              resolve();
+            };
+          });
+        }
+
+        const slice = file.slice(offset, offset + P2P_CHUNK_SIZE);
+        const buffer = await slice.arrayBuffer();
+        p2pManager.dataChannel.send(buffer);
+
+        offset += buffer.byteLength;
+        state.activeP2P.sentBytes = offset;
+        p2pManager.updateProgress(offset, totalBytes);
+      }
+
+      if (!p2pManager.isCancelled) {
+        p2pManager.finishSender();
+      }
+    },
+
+    // 发送方：通过 WebSocket 流式中继降级发送（内存直转，不写入服务器磁盘）
+    async sendChunksViaWebSocketRelay(startOffset = 0) {
+      if (!state.activeP2P) return;
+      const { file } = state.activeP2P;
+      const totalBytes = file.size;
+      let offset = startOffset;
+      const totalChunks = Math.ceil(totalBytes / P2P_CHUNK_SIZE) || 1;
+      let chunkIndex = Math.floor(offset / P2P_CHUNK_SIZE);
+
+      while (offset < totalBytes && !p2pManager.isCancelled) {
+        const slice = file.slice(offset, offset + P2P_CHUNK_SIZE);
+        const buffer = await slice.arrayBuffer();
+        const chunkBase64 = p2pManager.arrayBufferToBase64(buffer);
+
+        offset += buffer.byteLength;
+        chunkIndex++;
+
+        p2pManager.sendWs({
+          type: 'p2p_relay_chunk',
+          targetId: state.activeP2P.targetId,
+          fileId: state.activeP2P.fileId,
+          chunkIndex,
+          totalChunks,
+          chunkData: chunkBase64,
+          isLast: offset >= totalBytes
+        });
+
+        state.activeP2P.sentBytes = offset;
+        p2pManager.updateProgress(offset, totalBytes);
+
+        // 避免单线程阻塞，交替休眠 8ms
+        await new Promise((r) => setTimeout(r, 8));
+      }
+
+      if (!p2pManager.isCancelled) {
+        p2pManager.finishSender();
+      }
+    },
+
+    // 接收方：接收分片追加并更新进度
+    receiveChunk(arrayBuffer) {
+      if (!state.activeP2P || state.activeP2P.role !== 'receiver') return;
+      state.activeP2P.receivedChunks.push(arrayBuffer);
+      state.activeP2P.receivedBytes += arrayBuffer.byteLength;
+
+      p2pManager.updateProgress(state.activeP2P.receivedBytes, state.activeP2P.fileSize);
+
+      if (state.activeP2P.receivedBytes >= state.activeP2P.fileSize) {
+        p2pManager.finishReceiver();
+      }
+    },
+
+    // 接收方：接收降级 WebSocket 中继分片
+    handleRelayChunk(data) {
+      if (!state.activeP2P || state.activeP2P.fileId !== data.fileId || state.activeP2P.role !== 'receiver') {
+        return;
+      }
+      state.activeP2P.mode = 'relay';
+      dom.p2pPanelChannel.textContent = `🔄 正在通过 WebSocket 流式中继接收 (${state.activeP2P.senderDevice})`;
+
+      const arrayBuffer = p2pManager.base64ToArrayBuffer(data.chunkData);
+      p2pManager.receiveChunk(arrayBuffer);
+    },
+
+    // 发送完成收尾
+    finishSender() {
+      const duration = Date.now() - state.activeP2P.startTime;
+      showToast(`🎉 实时直传已发送完成！耗时 ${(duration / 1000).toFixed(1)}s`);
+      
+      // 上报传输审计日志至服务器
+      p2pManager.sendWs({
+        type: 'p2p_log',
+        fileName: state.activeP2P.fileName,
+        fileSize: state.activeP2P.fileSize,
+        fileType: state.activeP2P.fileType,
+        senderDevice: state.deviceName,
+        receiverDevice: state.activeP2P.targetDevice || '远程设备',
+        transferMode: state.activeP2P.mode,
+        durationMs: duration
+      });
+
+      setTimeout(() => {
+        p2pManager.cleanup();
+      }, 1500);
+    },
+
+    // 接收完成收尾与保存下载
+    finishReceiver() {
+      const { receivedChunks, fileName, fileType, startTime, mode } = state.activeP2P;
+      const duration = Date.now() - startTime;
+
+      const blob = new Blob(receivedChunks, { type: fileType || 'application/octet-stream' });
+      saveBlobAsFile(blob, fileName);
+
+      showToast(`🎉 文件直传接收完成，已自动保存！耗时 ${(duration / 1000).toFixed(1)}s`);
+
+      setTimeout(() => {
+        p2pManager.cleanup();
+      }, 1500);
+    },
+
+    // 实时更新传输进度与速度面板
+    updateProgress(current, total) {
+      const percent = Math.min(100, Math.round((current / (total || 1)) * 100));
+      dom.p2pProgressFill.style.width = `${percent}%`;
+      dom.p2pPanelPercent.textContent = `${percent}%`;
+
+      const elapsedSec = Math.max(0.1, (Date.now() - state.activeP2P.startTime) / 1000);
+      const speed = current / elapsedSec;
+      dom.p2pPanelStats.textContent = `${formatFileSize(current)} / ${formatFileSize(total)} (${formatFileSize(speed)}/s)`;
+    },
+
+    // 取消传输
+    cancel() {
+      p2pManager.isCancelled = true;
+      showToast('已取消实时直传');
+      p2pManager.cleanup();
+    },
+
+    // 资源清理
+    cleanup() {
+      clearTimeout(p2pManager.fallbackTimer);
+      if (p2pManager.dataChannel) {
+        try { p2pManager.dataChannel.close(); } catch (e) {}
+        p2pManager.dataChannel = null;
+      }
+      if (p2pManager.pc) {
+        try { p2pManager.pc.close(); } catch (e) {}
+        p2pManager.pc = null;
+      }
+      state.activeP2P = null;
+      state.pendingIncomingP2P = null;
+      dom.p2pTransferPanel.style.display = 'none';
+      dom.fileInput.value = '';
+    },
+
+    // 发送 WebSocket 消息包装
+    sendWs(payload) {
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+        state.ws.send(JSON.stringify(payload));
+      }
+    },
+
+    // 二进制与 Base64 互转辅助
+    arrayBufferToBase64(buffer) {
+      let binary = '';
+      const bytes = new Uint8Array(buffer);
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binary);
+    },
+
+    base64ToArrayBuffer(base64) {
+      const binaryString = atob(base64);
+      const bytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+      return bytes.buffer;
+    }
+  };
+
+  /* ==================== WebSocket 实时同步与信令通道 ==================== */
 
   function connectWebSocket() {
     if (!state.roomCode) return;
@@ -881,13 +2014,30 @@
     }
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}?code=${state.roomCode}`;
+    const wsUrl = `${protocol}//${window.location.host}?code=${state.roomCode}&clientId=${encodeURIComponent(state.clientId)}&deviceName=${encodeURIComponent(state.deviceName)}`;
 
     state.ws = new WebSocket(wsUrl);
 
     state.ws.onopen = () => {
       dom.statusIndicator.classList.remove('offline');
       dom.statusText.textContent = '实时在线';
+
+      // 向服务端上报本机客户端标识与设备名
+      p2pManager.sendWs({
+        type: 'client_init',
+        clientId: state.clientId,
+        deviceName: state.deviceName
+      });
+
+      // 启动应用层保活心跳 (每 12 秒)，防止 NAT 超时或断线假死
+      clearInterval(state.wsHeartbeatTimer);
+      state.wsHeartbeatTimer = setInterval(() => {
+        if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+          try {
+            state.ws.send(JSON.stringify({ type: 'ping' }));
+          } catch (e) {}
+        }
+      }, 12000);
     };
 
     state.ws.onmessage = (event) => {
@@ -900,6 +2050,7 @@
     };
 
     state.ws.onclose = () => {
+      clearInterval(state.wsHeartbeatTimer);
       dom.statusIndicator.classList.add('offline');
       dom.statusText.textContent = '重连中...';
       clearTimeout(state.wsReconnectTimer);
@@ -916,32 +2067,127 @@
     };
   }
 
-  function handleWsMessage(msg) {
-    const { type, data } = msg;
+  // 页面关闭或切走时，主动告知服务端设备离线并断开
+  function notifyDeviceLeave() {
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      try {
+        state.ws.send(JSON.stringify({
+          type: 'client_leave',
+          clientId: state.clientId
+        }));
+        state.ws.close(1000, 'Page leave');
+      } catch (e) {}
+    }
+  }
 
-    if (type === 'item_created') {
-      if (!state.items.some((i) => i.id === data.id)) {
-        state.items.unshift(data);
-        renderItems();
-        showToast(`收到新的${data.type === 'text' ? '文字' : data.type === 'image' ? '图片' : '文件'}`);
+  window.addEventListener('beforeunload', notifyDeviceLeave);
+  window.addEventListener('pagehide', notifyDeviceLeave);
+
+  // 移动端前后台切换 / 锁屏唤醒快速保活
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.roomCode) {
+      if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+        console.log('[设备唤醒] 页面切回前台，正在恢复 WebSocket 连接...');
+        connectWebSocket();
+      } else {
+        try {
+          state.ws.send(JSON.stringify({ type: 'ping' }));
+        } catch (e) {}
       }
-    } else if (type === 'item_updated') {
-      const idx = state.items.findIndex((i) => i.id === data.id);
-      if (idx !== -1) {
-        state.items[idx] = data;
+    }
+  });
+
+  window.addEventListener('online', () => {
+    if (state.roomCode && (!state.ws || state.ws.readyState !== WebSocket.OPEN)) {
+      console.log('[网络恢复] 检测到网络已连接，正在重建 WebSocket 通道...');
+      connectWebSocket();
+    }
+  });
+
+  function handleWsMessage(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    const type = msg.type;
+    const data = msg.data || msg;
+
+    // 1. 内容变动广播
+    if (type === 'item_created' || type === 'item:created') {
+      const item = msg.data?.item || msg.item || msg.data || msg;
+      if (item && item.id && !state.items.some((i) => i.id === item.id)) {
+        state.items.unshift(item);
+        renderItems();
+        if (item.type === 'p2p_log') {
+          showToast(`⚡ 实时直传完成记录已同步: ${item.file?.originalName || '文件'}`);
+        } else {
+          showToast(`收到新的${item.type === 'text' ? '文字' : item.type === 'image' ? '图片' : '文件'}`);
+        }
+      }
+    } else if (type === 'item_updated' || type === 'item:updated') {
+      const item = msg.data?.item || msg.item || msg.data || msg;
+      if (item && item.id) {
+        const idx = state.items.findIndex((i) => i.id === item.id);
+        if (idx !== -1) {
+          state.items[idx] = item;
+          renderItems();
+        }
+      }
+    } else if (type === 'item_deleted' || type === 'item:deleted') {
+      const itemId = msg.data?.id || msg.id;
+      if (itemId) {
+        state.items = state.items.filter((i) => i.id !== itemId);
         renderItems();
       }
-    } else if (type === 'item_deleted') {
-      state.items = state.items.filter((i) => i.id !== data.id);
-      renderItems();
-    } else if (type === 'items_cleared') {
+    } else if (type === 'items_cleared' || type === 'items:cleared') {
       state.items = [];
       renderItems();
       showToast('房间内容已被清空');
-    } else if (type === 'online_count') {
-      dom.statusText.textContent = `${data.count} 台设备在线`;
-    } else if (type === 'security_updated') {
+    } 
+    // 2. 在线终端统计与感知
+    else if (type === 'online_count') {
+      const count = Number(msg.count ?? data?.count) || 1;
+      const clients = msg.clients || data?.clients || [];
+      state.onlineCount = count;
+      state.onlineClients = clients;
+      dom.statusText.textContent = `${state.onlineCount} 台设备在线`;
+      updateP2POnlineUI();
+      console.log(`[在线感知] 空间设备同步: 共 ${count} 台在线`, clients);
+    } 
+    // 3. 安全策略同步
+    else if (type === 'security_updated') {
       refreshRoomSecurityStatus();
+    }
+    // 4. P2P 实时传输信令分发
+    else if (type === 'p2p_request') {
+      const payload = { ...msg, ...(msg.data && typeof msg.data === 'object' ? msg.data : {}) };
+      p2pManager.handleIncomingRequest(payload);
+    } else if (type === 'p2p_response') {
+      const payload = { ...msg, ...(msg.data && typeof msg.data === 'object' ? msg.data : {}) };
+      p2pManager.handleResponse(payload);
+    } else if (type === 'p2p_signal') {
+      const payload = { ...msg, ...(msg.data && typeof msg.data === 'object' ? msg.data : {}) };
+      p2pManager.handleSignal(payload);
+    } else if (type === 'p2p_relay_chunk') {
+      const payload = { ...msg, ...(msg.data && typeof msg.data === 'object' ? msg.data : {}) };
+      p2pManager.handleRelayChunk(payload);
+    }
+  }
+
+  function updateP2POnlineUI() {
+    if (!dom.p2pOnlineStatusBar) return;
+    if (state.transferMode !== 'p2p') {
+      dom.p2pOnlineStatusBar.style.display = 'none';
+      return;
+    }
+
+    dom.p2pOnlineStatusBar.style.display = 'flex';
+    const otherClients = state.onlineClients.filter((c) => c.clientId !== state.clientId);
+
+    if (otherClients.length > 0) {
+      dom.p2pOnlineStatusBar.classList.remove('warning');
+      const names = otherClients.map((c) => c.deviceName || '终端').join('、');
+      dom.p2pStatusText.textContent = `🟢 当前 ${otherClients.length} 台其他设备就绪 (${names})`;
+    } else {
+      dom.p2pOnlineStatusBar.classList.add('warning');
+      dom.p2pStatusText.textContent = '⚠️ 当前仅本设备在线，实时直传需双方在线，建议使用【异步传输】或让另一端进入该口令';
     }
   }
 
@@ -963,7 +2209,13 @@
 
     // 过滤列表
     const filtered = state.items.filter((item) => {
-      if (state.filter !== 'all' && item.type !== state.filter) return false;
+      if (state.filter !== 'all') {
+        if (state.filter === 'file') {
+          if (item.type !== 'file' && item.type !== 'p2p_log') return false;
+        } else if (item.type !== state.filter) {
+          return false;
+        }
+      }
       if (query) {
         if (item.type === 'text') {
           return item.content && item.content.toLowerCase().includes(query);
@@ -1080,6 +2332,35 @@
             <div class="file-meta">
               <div class="file-name" title="${escapeHtml(fileName)}">${escapeHtml(fileName)}</div>
               <div class="file-sub">${fileSize} · 点击右上角一键下载</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (item.type === 'p2p_log') {
+      const fileName = item.file?.originalName || '直传文件';
+      const fileSize = formatFileSize(item.file?.size || 0);
+      const sender = item.file?.senderDevice || '发送端';
+      const receiver = item.file?.receiverDevice || '接收端';
+      const isRelay = item.file?.transferMode === 'relay';
+      const modeText = isRelay ? 'WebSocket 内存中继' : 'WebRTC P2P 直连';
+      const icon = getFileIcon(fileName);
+
+      return `
+        <div class="item-card p2p-log-card" data-id="${item.id}" data-type="p2p_log">
+          <div class="card-header">
+            <span class="p2p-log-badge">⚡ 实时直传已完成 (${modeText})</span>
+            <div class="card-actions">
+              <span class="card-time">${timeText}</span>
+              <button class="btn btn-danger-ghost btn-xs btn-delete-item" title="删除记录">🗑️</button>
+            </div>
+          </div>
+          <div class="p2p-log-body">
+            <div class="file-icon-box">${icon}</div>
+            <div class="p2p-log-details">
+              <div class="p2p-log-filename" title="${escapeHtml(fileName)}">${escapeHtml(fileName)}</div>
+              <div class="p2p-log-desc">大小: ${fileSize} · 由「${escapeHtml(sender)}」直传至「${escapeHtml(receiver)}」· 零服务端存储</div>
             </div>
           </div>
         </div>
@@ -1263,8 +2544,8 @@
 
       if (files.length > 0) {
         e.preventDefault();
-        uploadFiles(files);
-        showToast('检测到截图/文件，开始上传...');
+        handleFilesInput(files);
+        showToast('检测到截图/文件，准备传输...');
       }
     });
 
@@ -1289,7 +2570,7 @@
       const dt = e.dataTransfer;
       const files = dt.files;
       if (files && files.length > 0) {
-        uploadFiles(files);
+        handleFilesInput(files);
       }
     });
 
@@ -1321,17 +2602,48 @@
       handleEnterAttempt(randomCode);
     });
 
-    // 指纹卡片中的按钮
-    dom.btnTriggerBio.addEventListener('click', () => {
-      if (state.pendingCodeForAuth) {
-        triggerBiometricUnlock(state.pendingCodeForAuth);
-      }
-    });
+    // 指纹卡片与密码卡片按钮事件
+    if (dom.btnTriggerBio) {
+      dom.btnTriggerBio.addEventListener('click', () => {
+        if (state.pendingCodeForAuth) {
+          triggerBiometricUnlock(state.pendingCodeForAuth);
+        }
+      });
+    }
 
-    dom.btnCancelBio.addEventListener('click', () => {
-      state.pendingCodeForAuth = null;
-      hideBiometricUnlockCard();
-    });
+    if (dom.btnCancelBio) {
+      dom.btnCancelBio.addEventListener('click', () => {
+        state.pendingCodeForAuth = null;
+        hideAuthCards();
+      });
+    }
+
+    if (dom.btnSwitchToPassword) {
+      dom.btnSwitchToPassword.addEventListener('click', () => {
+        if (state.pendingCodeForAuth) {
+          showPasswordUnlockCard(state.pendingCodeForAuth);
+        }
+      });
+    }
+
+    if (dom.passwordAuthForm) {
+      dom.passwordAuthForm.addEventListener('submit', submitPasswordUnlock);
+    }
+
+    if (dom.btnSwitchToBio) {
+      dom.btnSwitchToBio.addEventListener('click', () => {
+        if (state.pendingCodeForAuth) {
+          showBiometricUnlockCard(state.pendingCodeForAuth);
+        }
+      });
+    }
+
+    if (dom.btnCancelPwdAuth) {
+      dom.btnCancelPwdAuth.addEventListener('click', () => {
+        state.pendingCodeForAuth = null;
+        hideAuthCards();
+      });
+    }
 
     // 退出/切换房间与返回官网首页
     dom.btnSwitchRoom.addEventListener('click', exitRoom);
@@ -1359,101 +2671,217 @@
       copyToClipboard(state.roomCode, `口令 [${state.roomCode}] 已复制！`);
     });
 
-    // 设备密码器安全弹窗与操作
+    // 空间安全弹窗与操作
     dom.btnSecurityToggle.addEventListener('click', openSecurityModal);
     dom.btnCloseSecurity.addEventListener('click', closeSecurityModal);
-    dom.btnEnableSecurity.addEventListener('click', enableDeviceSecurity);
-    dom.btnAddDevice.addEventListener('click', enableDeviceSecurity);
-    dom.btnDisableSecurity.addEventListener('click', disableDeviceSecurity);
+
+    if (dom.formSetupSecurity) {
+      dom.formSetupSecurity.addEventListener('submit', handleSetupSecurity);
+    }
+
+    if (dom.btnDisableSecurity) {
+      dom.btnDisableSecurity.addEventListener('click', disableDeviceSecurity);
+    }
+
+    if (dom.btnOpenChangePwd) {
+      dom.btnOpenChangePwd.addEventListener('click', () => {
+        dom.secViewEnabled.style.display = 'none';
+        dom.secViewChangePwd.style.display = 'flex';
+        dom.pwdOldInput.value = '';
+        dom.pwdNewInput.value = '';
+        dom.pwdOldInput.focus();
+      });
+    }
+
+    if (dom.btnCancelChangePwd) {
+      dom.btnCancelChangePwd.addEventListener('click', () => {
+        dom.secViewChangePwd.style.display = 'none';
+        dom.secViewEnabled.style.display = 'flex';
+      });
+    }
+
+    if (dom.formChangePassword) {
+      dom.formChangePassword.addEventListener('submit', handleChangePassword);
+    }
 
     // 扫码弹窗
-    dom.btnShowQr.addEventListener('click', openQrModal);
-    dom.btnCloseQr.addEventListener('click', closeQrModal);
-    dom.btnCopyUrl.addEventListener('click', () => {
-      copyToClipboard(dom.qrUrlText.textContent, '完整房间链接已复制');
-    });
+    if (dom.btnShowQr) dom.btnShowQr.addEventListener('click', openQrModal);
+    if (dom.btnCloseQr) dom.btnCloseQr.addEventListener('click', closeQrModal);
+    if (dom.btnCopyUrl) {
+      dom.btnCopyUrl.addEventListener('click', () => {
+        copyToClipboard(dom.qrUrlText?.textContent || '', '完整房间链接已复制');
+      });
+    }
 
     // 标签切换 (发文字 / 传文件)
-    dom.tabBtnText.addEventListener('click', () => {
-      dom.tabBtnText.classList.add('active');
-      dom.tabBtnUpload.classList.remove('active');
-      dom.paneText.classList.add('active');
-      dom.paneUpload.classList.remove('active');
-    });
+    if (dom.tabBtnText) {
+      dom.tabBtnText.addEventListener('click', () => {
+        dom.tabBtnText.classList.add('active');
+        if (dom.tabBtnUpload) dom.tabBtnUpload.classList.remove('active');
+        if (dom.paneText) dom.paneText.classList.add('active');
+        if (dom.paneUpload) dom.paneUpload.classList.remove('active');
+      });
+    }
 
-    dom.tabBtnUpload.addEventListener('click', () => {
-      dom.tabBtnUpload.classList.add('active');
-      dom.tabBtnText.classList.remove('active');
-      dom.paneUpload.classList.add('active');
-      dom.paneText.classList.remove('active');
-    });
+    if (dom.tabBtnUpload) {
+      dom.tabBtnUpload.addEventListener('click', () => {
+        dom.tabBtnUpload.classList.add('active');
+        if (dom.tabBtnText) dom.tabBtnText.classList.remove('active');
+        if (dom.paneUpload) dom.paneUpload.classList.add('active');
+        if (dom.paneText) dom.paneText.classList.remove('active');
+      });
+    }
 
     // 文字输入监听
-    dom.textInput.addEventListener('input', () => {
-      dom.charCount.textContent = `${dom.textInput.value.length} 字`;
-    });
+    if (dom.textInput) {
+      dom.textInput.addEventListener('input', () => {
+        if (dom.charCount) dom.charCount.textContent = `${dom.textInput.value.length} 字`;
+      });
 
-    dom.textInput.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        e.preventDefault();
-        sendText();
-      }
-    });
+      dom.textInput.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          sendText();
+        }
+      });
+    }
 
-    dom.btnClearText.addEventListener('click', () => {
-      dom.textInput.value = '';
-      dom.charCount.textContent = '0 字';
-    });
+    if (dom.btnClearText) {
+      dom.btnClearText.addEventListener('click', () => {
+        if (dom.textInput) dom.textInput.value = '';
+        if (dom.charCount) dom.charCount.textContent = '0 字';
+      });
+    }
 
-    dom.btnSendText.addEventListener('click', sendText);
+    if (dom.btnSendText) dom.btnSendText.addEventListener('click', sendText);
 
     // 文件选择
-    dom.btnSelectImages.addEventListener('click', () => {
-      dom.fileInput.accept = 'image/*';
-      dom.fileInput.click();
-    });
+    if (dom.btnSelectImages) {
+      dom.btnSelectImages.addEventListener('click', () => {
+        if (dom.fileInput) {
+          dom.fileInput.accept = 'image/*';
+          dom.fileInput.click();
+        }
+      });
+    }
 
-    dom.btnSelectFiles.addEventListener('click', () => {
-      dom.fileInput.removeAttribute('accept');
-      dom.fileInput.click();
-    });
+    if (dom.btnSelectFiles) {
+      dom.btnSelectFiles.addEventListener('click', () => {
+        if (dom.fileInput) {
+          dom.fileInput.removeAttribute('accept');
+          dom.fileInput.click();
+        }
+      });
+    }
 
-    dom.fileInput.addEventListener('change', (e) => {
-      if (e.target.files && e.target.files.length > 0) {
-        uploadFiles(e.target.files);
-      }
-    });
+    if (dom.fileInput) {
+      dom.fileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          handleFilesInput(e.target.files);
+        }
+      });
+    }
+
+    // 传输模式切换 (异步传输 / 实时直传)
+    if (dom.labelModeAsync) {
+      dom.labelModeAsync.addEventListener('click', () => {
+        state.transferMode = 'async';
+        dom.labelModeAsync.classList.add('active');
+        if (dom.labelModeP2p) dom.labelModeP2p.classList.remove('active');
+        if (dom.p2pOnlineStatusBar) dom.p2pOnlineStatusBar.style.display = 'none';
+        if (dom.dropzoneTitle) dom.dropzoneTitle.textContent = '点击或拖拽图片、文件到这里上传';
+        if (dom.dropzoneTip) dom.dropzoneTip.textContent = '支持各类照片、视频、PDF、文档等任意文件；也可在屏幕直接按 Ctrl+V 粘贴截图发送';
+      });
+    }
+
+    if (dom.labelModeP2p) {
+      dom.labelModeP2p.addEventListener('click', () => {
+        state.transferMode = 'p2p';
+        dom.labelModeP2p.classList.add('active');
+        if (dom.labelModeAsync) dom.labelModeAsync.classList.remove('active');
+        updateP2POnlineUI();
+        if (dom.dropzoneTitle) dom.dropzoneTitle.textContent = '选择或拖拽文件发起实时直传';
+        if (dom.dropzoneTip) dom.dropzoneTip.textContent = '设备间点对点传输，需接收端在线并确认接收；接收端未确认前不会开始传输';
+      });
+    }
+
+    // P2P 直传进度面板取消
+    if (dom.btnCancelP2p) {
+      dom.btnCancelP2p.addEventListener('click', () => {
+        p2pManager.cancel();
+      });
+    }
+
+    // P2P 接收确认弹窗按钮
+    if (dom.btnAcceptP2p) {
+      dom.btnAcceptP2p.addEventListener('click', () => {
+        p2pManager.acceptIncoming();
+      });
+    }
+
+    if (dom.btnRejectP2p) {
+      dom.btnRejectP2p.addEventListener('click', () => {
+        p2pManager.rejectIncoming();
+      });
+    }
+
+    // 调试日志查看弹窗
+    if (dom.btnOpenDebugLog) {
+      dom.btnOpenDebugLog.addEventListener('click', () => debugLogger.open());
+    }
+    if (dom.linkLandingDebugLog) {
+      dom.linkLandingDebugLog.addEventListener('click', (e) => {
+        e.preventDefault();
+        debugLogger.open();
+      });
+    }
+    if (dom.btnCloseDebugLog) {
+      dom.btnCloseDebugLog.addEventListener('click', () => debugLogger.close());
+    }
+    if (dom.btnCopyDebugLogs) {
+      dom.btnCopyDebugLogs.addEventListener('click', () => debugLogger.copy());
+    }
+    if (dom.btnClearDebugLogs) {
+      dom.btnClearDebugLogs.addEventListener('click', () => debugLogger.clear());
+    }
 
     // 过滤与搜索
-    dom.filterTabs.addEventListener('click', (e) => {
-      const chip = e.target.closest('.filter-chip');
-      if (!chip) return;
-      dom.filterTabs.querySelectorAll('.filter-chip').forEach((c) => c.classList.remove('active'));
-      chip.classList.add('active');
-      state.filter = chip.getAttribute('data-filter');
-      renderItems();
-    });
+    if (dom.filterTabs) {
+      dom.filterTabs.addEventListener('click', (e) => {
+        const chip = e.target.closest('.filter-chip');
+        if (!chip) return;
+        dom.filterTabs.querySelectorAll('.filter-chip').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        state.filter = chip.getAttribute('data-filter');
+        renderItems();
+      });
+    }
 
-    dom.searchInput.addEventListener('input', (e) => {
-      state.searchQuery = e.target.value;
-      renderItems();
-    });
+    if (dom.searchInput) {
+      dom.searchInput.addEventListener('input', (e) => {
+        state.searchQuery = e.target.value;
+        renderItems();
+      });
+    }
 
-    dom.btnClearRoom.addEventListener('click', clearRoom);
+    if (dom.btnClearRoom) dom.btnClearRoom.addEventListener('click', clearRoom);
 
     // 模态弹窗关闭事件
-    dom.btnCloseEdit.addEventListener('click', closeEditModal);
-    dom.btnCancelEdit.addEventListener('click', closeEditModal);
-    dom.btnSaveEdit.addEventListener('click', saveEditedText);
+    if (dom.btnCloseEdit) dom.btnCloseEdit.addEventListener('click', closeEditModal);
+    if (dom.btnCancelEdit) dom.btnCancelEdit.addEventListener('click', closeEditModal);
+    if (dom.btnSaveEdit) dom.btnSaveEdit.addEventListener('click', saveEditedText);
 
-    dom.btnCloseLightbox.addEventListener('click', closeLightbox);
-    dom.modalLightbox.addEventListener('click', (e) => {
-      if (e.target === dom.modalLightbox || e.target.classList.contains('lightbox-content')) {
-        closeLightbox();
-      }
-    });
+    if (dom.btnCloseLightbox) dom.btnCloseLightbox.addEventListener('click', closeLightbox);
+    if (dom.modalLightbox) {
+      dom.modalLightbox.addEventListener('click', (e) => {
+        if (e.target === dom.modalLightbox || e.target.classList.contains('lightbox-content')) {
+          closeLightbox();
+        }
+      });
+    }
 
-    [dom.modalQr, dom.modalEdit, dom.modalSecurity].forEach((modal) => {
+    [dom.modalQr, dom.modalEdit, dom.modalSecurity, dom.modalDebugLog].forEach((modal) => {
+      if (!modal) return;
       modal.addEventListener('click', (e) => {
         if (e.target === modal) {
           modal.style.display = 'none';
@@ -1467,6 +2895,7 @@
         closeQrModal();
         closeLightbox();
         closeSecurityModal();
+        debugLogger.close();
       }
     });
 
@@ -1485,7 +2914,13 @@
     if (codeParam && /^[a-zA-Z0-9]{6}$/.test(codeParam.trim())) {
       handleEnterAttempt(codeParam.trim());
     } else {
-      dom.passcodeInput.focus();
+      // 检查本地是否存在活跃口令记录 (页面刷新但未携带 query 参数的情形)
+      const activeCode = localStorage.getItem(ACTIVE_ROOM_KEY);
+      if (activeCode && /^[a-zA-Z0-9]{6}$/.test(activeCode.trim())) {
+        handleEnterAttempt(activeCode.trim());
+      } else {
+        dom.passcodeInput.focus();
+      }
     }
   }
 

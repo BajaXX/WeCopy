@@ -2,6 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { db } from './db.js';
+import { getOssConfig } from './config.js';
+import { deleteOssObject, deleteOssObjects } from './oss.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -189,6 +191,67 @@ export async function addFileItems(code, files, caption = '') {
 }
 
 /**
+ * 添加一条 P2P 实时直传日志条目 (不保存实体文件，仅在 SQLite 记录传输审计日志)
+ */
+export async function addP2PLogItem(code, logData = {}) {
+  const normalized = normalizeCode(code);
+  if (!normalized) throw new Error('无效的6位口令');
+
+  const now = new Date().toISOString();
+  const fileMeta = {
+    originalName: logData.fileName || '未知文件',
+    size: Number(logData.fileSize) || 0,
+    mimeType: logData.fileType || 'application/octet-stream',
+    senderDevice: logData.senderDevice || '未知设备',
+    receiverDevice: logData.receiverDevice || '未知设备',
+    transferMode: logData.transferMode || 'p2p', // 'p2p' 或 'relay'
+    durationMs: Number(logData.durationMs) || 0,
+    isP2P: true
+  };
+
+  const newItem = {
+    id: generateId(),
+    type: 'p2p_log',
+    content: logData.content || `[实时传输] 从「${fileMeta.senderDevice}」直传至「${fileMeta.receiverDevice}」`,
+    file: fileMeta,
+    createdAt: now,
+    updatedAt: now
+  };
+
+  db.prepare(`
+    INSERT INTO room_items (id, room_code, type, content, file_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(newItem.id, normalized, newItem.type, newItem.content, JSON.stringify(fileMeta), newItem.createdAt, newItem.updatedAt);
+
+  return newItem;
+}
+
+/**
+ * 删除条目对应的底层文件：OSS 文件删云端对象，其余删本地磁盘文件
+ */
+async function removeStoredFile(normalizedCode, file) {
+  if (!file) return;
+
+  if (file.storage === 'oss') {
+    if (!file.ossKey) return;
+    if (!getOssConfig().enabled) {
+      console.error(`[存储] OSS 当前未启用，无法删除云端对象: ${file.ossKey}`);
+      return;
+    }
+    await deleteOssObject(file.ossKey);
+    return;
+  }
+
+  if (file.filename) {
+    // 仅取文件名部分，防止数据被篡改后越出口令目录
+    const filePath = path.join(getRoomUploadsDir(normalizedCode), path.basename(file.filename));
+    if (fs.existsSync(filePath)) {
+      await fs.promises.unlink(filePath);
+    }
+  }
+}
+
+/**
  * 删除单个条目 (如果是文件/图片，物理删除文件)
  */
 export async function deleteRoomItem(code, id) {
@@ -202,18 +265,13 @@ export async function deleteRoomItem(code, id) {
 
   db.prepare('DELETE FROM room_items WHERE id = ? AND room_code = ?').run(id, normalized);
 
-  // 物理删除磁盘文件
+  // 同步删除底层文件 (本地磁盘或 OSS，由条目自身记录的存储位置决定)
   if (row.file_json) {
     try {
       const file = JSON.parse(row.file_json);
-      if (file && file.filename) {
-        const filePath = path.join(getRoomUploadsDir(normalized), file.filename);
-        if (fs.existsSync(filePath)) {
-          await fs.promises.unlink(filePath);
-        }
-      }
+      await removeStoredFile(normalized, file);
     } catch (err) {
-      console.warn('删除物理文件失败:', err.message);
+      console.error(`[存储] 删除底层文件失败 (条目 ${id}):`, err.message);
     }
   }
 
@@ -230,19 +288,74 @@ export async function clearRoomItems(code) {
   const rows = db.prepare('SELECT file_json FROM room_items WHERE room_code = ? AND file_json IS NOT NULL').all(normalized);
   const uploadsDir = getRoomUploadsDir(normalized);
 
-  // 物理删除所有文件
+  // 同步删除所有底层文件：本地文件逐个删除，OSS 对象批量删除
+  const ossKeys = [];
   for (const row of rows) {
     try {
       const file = JSON.parse(row.file_json);
-      if (file && file.filename) {
-        const filePath = path.join(uploadsDir, file.filename);
-        if (fs.existsSync(filePath)) {
-          await fs.promises.unlink(filePath);
-        }
+      if (file && file.storage === 'oss') {
+        if (file.ossKey) ossKeys.push(file.ossKey);
+      } else {
+        await removeStoredFile(normalized, file);
       }
-    } catch (e) {}
+    } catch (err) {
+      console.error('[存储] 删除本地文件失败:', err.message);
+    }
+  }
+  if (ossKeys.length > 0) {
+    try {
+      if (!getOssConfig().enabled) throw new Error('OSS 当前未启用，无法删除云端对象');
+      await deleteOssObjects(ossKeys);
+    } catch (err) {
+      console.error(`[存储] 批量删除 OSS 对象失败 (${ossKeys.length} 个):`, err.message);
+    }
   }
 
   db.prepare('DELETE FROM room_items WHERE room_code = ?').run(normalized);
   return true;
+}
+
+/**
+ * 添加阿里云 OSS 直传文件记录
+ */
+export async function addOssFileItem(code, ossData = {}) {
+  const normalized = normalizeCode(code);
+  if (!normalized) throw new Error('无效的6位口令');
+
+  const { originalName, ossKey, size, mimeType } = ossData;
+  if (!originalName || !ossKey) {
+    throw new Error('缺少文件必要元数据');
+  }
+  // 对外统一使用与本地文件一致的访问地址，由服务端决定实际去哪里取文件
+  const storedName = path.posix.basename(ossKey);
+
+  const isImage = (mimeType && mimeType.startsWith('image/')) || /\.(jpg|jpeg|png|gif|webp|svg)$/i.test(originalName);
+  const type = isImage ? 'image' : 'file';
+  const id = generateId();
+  const now = new Date().toISOString();
+
+  const fileInfo = {
+    originalName,
+    filename: storedName,
+    ossKey,
+    storage: 'oss',
+    size: Number(size) || 0,
+    mimeType: mimeType || (isImage ? 'image/jpeg' : 'application/octet-stream'),
+    url: `/api/rooms/${normalized}/files/${storedName}`,
+    caption: ''
+  };
+
+  db.prepare(`
+    INSERT INTO room_items (id, room_code, type, content, file_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(id, normalized, type, '', JSON.stringify(fileInfo), now, now);
+
+  return {
+    id,
+    type,
+    content: '',
+    file: fileInfo,
+    createdAt: now,
+    updatedAt: now
+  };
 }

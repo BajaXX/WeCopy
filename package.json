@@ -21,6 +21,7 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
+    "ali-oss": "^6.23.0",
     "better-sqlite3": "^13.0.3",
     "express": "^4.21.2",
     "mime-types": "^2.1.35",

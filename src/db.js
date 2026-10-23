@@ -43,10 +43,12 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
-  -- 2. 房间安全设置表 (口令是否开启设备密码器保护)
+  -- 2. 房间安全设置表 (口令是否开启保护，包含跨设备主密码与多设备锁)
   CREATE TABLE IF NOT EXISTS room_security (
     room_code TEXT PRIMARY KEY,
     enabled INTEGER NOT NULL DEFAULT 0,
+    password_hash TEXT,
+    password_salt TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -73,7 +75,24 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_room_items_code ON room_items(room_code, created_at DESC);
+
+  -- 5. 房间通行证表 (支持30天免密免验证与持久化，防服务重启失效)
+  CREATE TABLE IF NOT EXISTS room_tokens (
+    token TEXT PRIMARY KEY,
+    room_code TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_room_tokens_code ON room_tokens(room_code);
 `);
+
+// 平滑为已存在数据库追加字段
+try {
+  db.exec(`ALTER TABLE room_security ADD COLUMN password_hash TEXT;`);
+} catch (e) {}
+try {
+  db.exec(`ALTER TABLE room_security ADD COLUMN password_salt TEXT;`);
+} catch (e) {}
 
 /**
  * 自动迁移旧版本 JSON 格式的数据（若存在）
