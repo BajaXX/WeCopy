@@ -819,6 +819,24 @@ a {
   color: var(--gray-300);
 }
 
+.footer-icp {
+  max-width: 1180px;
+  margin: 24px auto 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--gray-200);
+  text-align: center;
+  font-size: 0.8125rem;
+}
+
+.footer-icp a {
+  color: var(--gray-500);
+  text-decoration: none;
+}
+
+.footer-icp a:hover {
+  color: var(--primary);
+}
+
 /* ==================== 2. 主工作区导航栏 ==================== */
 
 .workspace-screen {
