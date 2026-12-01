@@ -1,6 +1,6 @@
 {
   "name": "wecopy",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "微传 (WeCopy) - 跨设备文字与文件快传共享工具 (支持局域网互传与公网私有化部署)",
   "type": "module",
   "main": "server.js",
